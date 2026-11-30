@@ -1,0 +1,2 @@
+# 此目录用于存放你的真实小说项目（如 workspace/my-book/）。
+# 外层 .gitignore 已忽略 workspace/*，保证写作内容不会混入 keyako-novel 引擎仓。

@@ -1,0 +1,7 @@
+schema_version: 1
+book_slug: demo-book
+title: 雾港旧书店（演示样例）
+genre: 都市悬疑
+pov: 第三人称限制视角
+word_target_per_chapter: 2000
+enabled_craft_skills: []

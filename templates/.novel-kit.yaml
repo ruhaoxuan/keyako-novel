@@ -1,0 +1,10 @@
+# 书稿配置文件（由 init_book.py 自动生成）
+schema_version: 1
+book_slug: my-novel
+title: 未命名作品
+genre: 待定
+pov: 第三人称限制视角
+word_target_per_chapter: 2500
+
+# 本书启用的可选技法 Skill（放置于引擎 skills/ 或本书 local-skills/）
+enabled_craft_skills: []
