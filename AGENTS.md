@@ -34,3 +34,9 @@
 - 连续性检查门禁：`python3 scripts/check_continuity.py <book-dir>`
 - AI 腔与套话扫描：`python3 scripts/lint_prose.py <book-dir> <chXXX>`
 - 初始化新书目录：`python3 scripts/init_book.py <book-slug> --title "<书名>" [--git]`
+
+## 5. 引擎迭代与 CHANGELOG 维护约定
+
+- 每次应作者要求修改外层引擎（`AGENTS.md`、`skills/`、`scripts/`、`templates/`）时，同步在 `CHANGELOG.md` 的 `## [Unreleased]` 下对应分组（`Added` / `Changed` / `Fixed` / `Breaking`）补充一条简明记录。
+- 若改动涉及模板 YAML 字段或目录结构破坏性变更，必须递增 `.novel-kit.yaml` 的 `schema_version` 并在 `Breaking` 中写明已有书稿的迁移方法。
+- 具体书稿内容（`workspace/` 下）的日常写作与改稿**不要**写入 `CHANGELOG.md`。
