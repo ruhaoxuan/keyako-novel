@@ -10,7 +10,8 @@
 - 
 
 ### Changed
-- 
+- **`scripts/pack_context.py` 防剧透过滤增强**：新增按 `beat.md` 的 `cast` 过滤 `tracking/character-state.md` 角色动态快照，以及按角色卡 `first_appearance` 自动过滤 `bible/glossary.md` 中尚未登场角色的词条行。
+- **`skills/chapter-draft` & `skills/chapter-polish` 增加反设定报幕规则**：明确禁止借配角台词向当事人复述双方已知设定或当面念人物评语（As You Know, Bob），并在审稿复核清单中纳入该项检查。
 
 ### Fixed
 - 
