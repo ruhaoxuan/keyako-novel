@@ -10,6 +10,8 @@
 - 
 
 ### Changed
+- **`scripts/lint_prose.py` 质检维度升级**：新增高频修饰词密度预警（每千字「轻」> 4.5 次或「微」> 3.5 次自动报警）、呼吸套话换皮正则、翻译腔“……程度”正则，以及第三人称限制视角越界（`pov-camera-leak`）扫描。
+- **`skills/chapter-draft` & `skills/chapter-polish` 沉淀写后硬核查**：新增「第三人称限制视角自检」「物理常识与单场道具一致性检查」与「高频修饰词减频」三项必查规则。
 - **`scripts/pack_context.py` 防剧透过滤与长章续写增强**：新增按 `beat.md` 的 `cast` 过滤 `tracking/character-state.md` 角色动态快照、按角色卡 `first_appearance` 过滤 `bible/glossary.md` 未登场角色；默认衔接截取放宽至 2000 字，并支持自动带入本章已写段落末尾以配合长章分段续写。
 - **`skills/chapter-draft` & `skills/chapter-polish` 增加反设定报幕、反行程播报硬衔接与长章分段协作规则**：明确禁止借配角台词向当事人复述双方已知设定（As You Know, Bob），禁止场景结尾借角色内心做待办清单式行程预告；当单章目标字数 ≥ 5000 字（如日轻 8000–10000 字长章）时，改为按场景分 3–4 批协作追加写作。
 - **`skills/chapter-beat` & 细纲模板升级**：新增“单章优先围绕 1 条贯穿事件/连续动线展开（硬切 ≤ 1 次）”与“为日常闲笔预留呼吸感”原则，细纲模板增加场景建议篇幅与衔接方式占位。
