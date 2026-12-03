@@ -150,7 +150,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="组装指定章节的防剧透写稿上下文")
     parser.add_argument("book_dir", help="书稿目录路径（如 examples/demo-book 或 workspace/my-book）")
     parser.add_argument("chapter", help="章节目录名（如 ch002）")
-    parser.add_argument("--tail-chars", type=int, default=1200, help="每章前情衔接截取末尾字数")
+    parser.add_argument("--tail-chars", type=int, default=2000, help="每章前情衔接与本章已写末尾截取字数")
     parser.add_argument("--out", default="", help="可选：将上下文输出到指定文件")
     args = parser.parse_args()
 
@@ -232,7 +232,7 @@ def main() -> int:
     ledger = read_if_exists(book_dir / "tracking" / "foreshadowing.md")
     sections.append("## [8] 本章涉及伏笔（读者可见面）\n" + extract_foreshadowing(ledger, f_ids))
 
-    # 6. 前 1-2 章正文末尾衔接
+    # 6. 前 1-2 章正文末尾衔接 + 本章已写段落末尾衔接（支持长章分段续写）
     chapters_root = book_dir / "manuscript" / "chapters"
     prev_drafts: list[tuple[int, Path]] = []
     if chapters_root.exists():
@@ -248,8 +248,14 @@ def main() -> int:
         content = dpath.read_text(encoding="utf-8").strip()
         tail = content[-args.tail_chars :] if len(content) > args.tail_chars else content
         tail_blocks.append(f"### {dpath.parent.name} 末尾衔接\n{tail}")
+    cur_draft = chapters_root / args.chapter / "draft.md"
+    if cur_draft.exists():
+        cur_content = cur_draft.read_text(encoding="utf-8").strip()
+        if cur_content:
+            cur_tail = cur_content[-args.tail_chars :] if len(cur_content) > args.tail_chars else cur_content
+            tail_blocks.append(f"### 本章（{args.chapter}）已写段落末尾衔接（分段续写用）\n{cur_tail}")
     if tail_blocks:
-        sections.append("## [9] 前文末尾衔接\n" + "\n\n".join(tail_blocks))
+        sections.append("## [9] 前文与本章已写末尾衔接\n" + "\n\n".join(tail_blocks))
 
     # 7. 本章细纲
     sections.append(f"## [10] 本章细纲（{args.chapter}/beat.md）\n" + beat_body.strip())
