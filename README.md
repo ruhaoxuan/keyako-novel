@@ -96,25 +96,25 @@ python3 scripts/init_book.py my-first-book --title "你的书名" --genre "都�
 #### 第 1 步：章纲与场景节拍策划（`chapter-beat`）
 * **怎么触发**：
   > “请用 `chapter-beat` 帮我策划 `workspace/my-first-book` 的 `ch002` 细纲。”
-* **运作过程**：AI 读取大纲、上章末尾、角色当前状态、逾期/临近伏笔以及 `author-truth.md`，为你设计 3–5 个场景节拍、明确本章的信息披露边界与章末钩子。你调整并拍板后，AI 写入 `manuscript/chapters/ch002/beat.md`，并在 YAML 头部标记 `status: beat_approved`。
+* **运作过程**：AI 读取大纲、上章末尾、角色当前状态、逾期/临近伏笔以及 `author-truth.md`，优先围绕 **1 条贯穿事件或连续动线**（控制无因果硬切 ≤ 1 次）设计 3–5 个场景节拍，标明各场建议篇幅、场景衔接方式、信息披露边界与章末钩子，为日常闲笔留出呼吸感。你调整并拍板后，AI 写入 `manuscript/chapters/ch002/beat.md`，并在 YAML 头部标记 `status: beat_approved`。
 
 #### 第 2 步：防剧透上下文打包与正文写作（`chapter-draft`）
 * **怎么触发**：
   > “`ch002` 细纲已批准，请先运行 `pack_context.py` 打包上下文，再按 `chapter-draft` 写 `ch002` 正文。”
 * **运作过程**：
-  1. `scripts/pack_context.py` 会按 `beat.md` 中的 `cast` 与 `foreshadowing_touch` 精确拼装上下文，并**自动剥离** `author-truth.md`、后续大纲、世界观隐藏规则、伏笔的 `author_truth` 行以及角色卡的 `## 4. 隐藏设定与秘密`。
-  2. AI 只基于这份干净上下文，严格对照出场角色卡的声线与微动作习惯逐场景落笔，输出到 `manuscript/chapters/ch002/draft.md`。
+  1. `scripts/pack_context.py` 会按 `beat.md` 中的 `cast` 与 `foreshadowing_touch` 精确拼装上下文，**自动剥离** `author-truth.md`、后续大纲、世界观隐藏规则、伏笔的 `author_truth` 行、角色卡的隐藏设定，并按 `cast` 与 `first_appearance` 过滤未登场角色的动态快照与专有名词词条；同时自动带入前章及本章已写段落的末尾 2000 字用于续写衔接。
+  2. AI 基于干净上下文，遵守反设定报幕（As You Know, Bob）、反行程播报硬衔接与第三人称限制视角规则（关键被追问时允许镜头抽离半步留白）落笔，输出到 `manuscript/chapters/ch002/draft.md`。当单章目标字数 ≥ 5000 字（如日轻 8000–10000 字长章）时，自动按场景分 3–4 批协作追加，每批写完暂停由你把关节奏与口吻。
 
 #### 第 3 步：程序化初筛与声线去味（`chapter-polish`）
 * **怎么触发**：
   > “请用 `chapter-polish` 审一下 `ch002` 的初稿，先跑 `lint_prose.py`，再给我改前改后对照。”
-* **运作过程**：AI 先运行 `scripts/lint_prose.py` 定位高频 AI 腔和自定义黑名单行号，再对照角色卡声线检查对话是否串台、是否存在抽象心理总结，输出**改前 / 改后对照表**。你挑选要采纳的条目后，AI 只做局部精准替换，绝不篡改剧情事实。
+* **运作过程**：AI 先运行 `scripts/lint_prose.py` 扫描高频 AI 腔、呼吸套话换皮、自定义黑名单、高频修饰词密度预警（`轻`/`微`）以及限制视角提示（`pov-camera-hint`）；再对照角色卡复核 7 类问题（含配角设定报幕、物理常识与单场道具一致性、无意视角滑出与刻意留白的区分），输出**改前 / 改后对照表**。你挑选要采纳的条目后，AI 只做局部精准替换，绝不篡改剧情事实。
 
 #### 第 4 步：章后状态提取与人工审批回写（`state-sync`）
 * **怎么触发**：
   > “`ch002` 定稿了，请用 `state-sync` 提取本章状态变更提案。”
 * **运作过程**：
-  1. AI 对比定稿与旧台账，输出一份**只读的《第 2 章状态变更提案》**（读者已知新增、伏笔埋设/推进/回收、角色动态快照、滚动摘要、新配角建卡草案及连贯性风险）。
+  1. AI 对比定稿与旧台账，输出一份**只读的 6 块《第 2 章状态变更提案》**：A. 读者已知新增、B. 伏笔变动、C. 角色动态快照与新角色建卡、D. 双层滚动摘要、E. **静态设定与词条锚定**（回捞正文中敲定的社团名、人数、时间细节及常驻配角词条写入 `bible/`）、F. 连贯性风险预警。
   2. 你核对或删改其中几条并回复确认后，AI 才把变更写入 `tracking/` 和 `bible/`，并将 `beat.md` 标为 `status: synced`。
   3. 最后运行 `scripts/check_continuity.py` 过一遍确定性连续性门禁，确认无误后进入下一章。
 
@@ -126,10 +126,10 @@ python3 scripts/init_book.py my-first-book --title "你的书名" --genre "都�
 | :--- | :--- | :--- | :--- |
 | `book-init` | 允许（初始拆分） | 分步确认后写入 | 故事核、创作宪法、卷纲与初始人设 |
 | `idea-triage` | 允许（核对冲突） | 确认后才写入 | 决定碎片晋升去向或归档 |
-| `chapter-beat` | **允许**（转为可披露线索） | 禁止（只写 `beat.md`） | 拍板场景节拍与 `status: beat_approved` |
-| `chapter-draft` | **严格禁止** | 禁止（只写 `draft.md`） | 确认正文节奏或局部重写 |
+| `chapter-beat` | **允许**（转为可披露线索） | 禁止（只写 `beat.md`） | 拍板连续动线、场景节拍与 `status: beat_approved` |
+| `chapter-draft` | **严格禁止** | 禁止（只写 `draft.md`） | 长章分段把关节奏、口吻与衔接 |
 | `chapter-polish` | **严格禁止** | 禁止（只改 `draft.md`） | 勾选要采纳的润色对照项 |
-| `state-sync` | 允许（核对揭示状态） | **审批后才写入** | 审核《状态变更提案》，防静默篡改设定 |
+| `state-sync` | 允许（核对揭示状态） | **审批后才写入** | 审核 6 块《状态变更提案》，防静默篡改与吃书 |
 
 ---
 
@@ -139,13 +139,13 @@ python3 scripts/init_book.py my-first-book --title "你的书名" --genre "都�
 # 1. 初始化一本新书（加 --git 自动开启内层独立 Git 仓库）
 python3 scripts/init_book.py <book-slug> --title "<书名>" --genre "<题材>" --git
 
-# 2. 按章组装防剧透写稿上下文（可加 --out /tmp/ctx.md 导出查看）
+# 2. 按章组装防剧透写稿上下文（自动按 cast/first_appearance 过滤，并支持长章已写末尾续写衔接）
 python3 scripts/pack_context.py <book-dir> <chXXX>
 
 # 3. 运行全书确定性连续性门禁（检查死人复活、角色卡缺失、伏笔逾期/倒置、未批先写）
 python3 scripts/check_continuity.py <book-dir> [--strict]
 
-# 4. 扫描指定章节的高频 AI 腔与本书自定义黑名单
+# 4. 扫描指定章节的高频 AI 腔、黑名单、视角提示（pov-camera-hint）与高频修饰词密度预警
 python3 scripts/lint_prose.py <book-dir> <chXXX>
 ```
 

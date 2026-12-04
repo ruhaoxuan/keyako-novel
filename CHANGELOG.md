@@ -10,7 +10,9 @@
 - 
 
 ### Changed
-- **`scripts/lint_prose.py` 质检维度升级**：新增高频修饰词密度预警（每千字「轻」> 4.5 次或「微」> 3.5 次自动报警）、呼吸套话换皮正则、翻译腔“……程度”正则，以及第三人称限制视角越界（`pov-camera-leak`）扫描。
+- **`skills/state-sync` 增加静态设定与词条锚定项**：章后《状态变更提案》由 5 块扩展为 6 块，新增「E. 静态设定与词条锚定」，专门回捞正文中自然敲定的社团名、人数、时间细节及常驻配角词条写入 `bible/`，防止后续章节吃书。
+- **外层视角规则校准（`skills/chapter-draft`、`skills/chapter-polish`、`scripts/lint_prose.py`）**：明确区分“日常推进中无意滑出限制视角”与“关键被追问时主动抽离为客观/偏对方视角以隐藏主角心理”，避免审稿误伤刻意留白；`lint_prose.py` 视角项降级为人工复核提示（`pov-camera-hint`）。
+- **`scripts/lint_prose.py` 质检维度升级**：新增高频修饰词密度预警（每千字「轻」> 4.5 次或「微」> 3.5 次自动报警）、呼吸套话换皮正则、翻译腔“……程度”正则，以及第三人称限制视角提示扫描。
 - **`skills/chapter-draft` & `skills/chapter-polish` 沉淀写后硬核查**：新增「第三人称限制视角自检」「物理常识与单场道具一致性检查」与「高频修饰词减频」三项必查规则。
 - **`scripts/pack_context.py` 防剧透过滤与长章续写增强**：新增按 `beat.md` 的 `cast` 过滤 `tracking/character-state.md` 角色动态快照、按角色卡 `first_appearance` 过滤 `bible/glossary.md` 未登场角色；默认衔接截取放宽至 2000 字，并支持自动带入本章已写段落末尾以配合长章分段续写。
 - **`skills/chapter-draft` & `skills/chapter-polish` 增加反设定报幕、反行程播报硬衔接与长章分段协作规则**：明确禁止借配角台词向当事人复述双方已知设定（As You Know, Bob），禁止场景结尾借角色内心做待办清单式行程预告；当单章目标字数 ≥ 5000 字（如日轻 8000–10000 字长章）时，改为按场景分 3–4 批协作追加写作。
