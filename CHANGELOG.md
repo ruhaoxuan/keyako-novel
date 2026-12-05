@@ -10,7 +10,7 @@
 - 
 
 ### Changed
-- 
+- **`templates/bible/characters/_template.md` 增加「称呼与内心指代」字段**：在角色卡「声线与说话风格」下新增固定子项，明确角色口头称呼与本人 POV 视角内心指代规则，防止交叉视角写作时直呼熟人全名产生疏离感。
 
 ### Fixed
 - 
