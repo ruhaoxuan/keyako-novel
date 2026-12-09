@@ -6,17 +6,18 @@
 
 ## 一、整体工作流是如何运作的
 
-传统用 AI 写长篇有三个痛点：**聊久了忘设定、看完大纲提前剧透、写完一章台账没人维护**。`keyako-novel` 用一套工程化的 6 步闭环解决这些问题：
+传统用 AI 写长篇有三个痛点：**聊久了忘设定、看完大纲提前剧透、写完一章台账没人维护**。`keyako-novel` 用一套工程化的 6 步主闭环 + 可选逆向回滚分支解决这些问题：
 
 ```mermaid
 flowchart TD
     I["日常碎片灵感 (ideas/inbox.md)"] -->|"idea-triage 整理晋升"| B["静态设定与动态台账 (bible/ + tracking/)"]
     S["0. 开书共创 (book-init)"] -->|"定宪法 / 大纲 / 初始角色卡"| B
     B -->|"1. 细纲策划 (chapter-beat)"| Beat["beat.md 场景节拍 (人工拍板 beat_approved)"]
-    Beat -->|"pack_context.py 自动剥离剧透"| Draft["2. 正文写作 (chapter-draft)"]
-    Draft -->|"lint_prose.py 扫描 AI 腔"| Polish["3. 审稿去味 (chapter-polish)"]
+    Beat -->|"pack_context.py 自动剥离剧透"| Draft["2. 正文写作 (chapter-draft / @chapter-drafter)"]
+    Draft -->|"lint_prose.py 扫描 AI 腔与复读"| Polish["3. 审稿去味 (chapter-polish / @chapter-polisher)"]
     Polish -->|"4. 章后回写 (state-sync)"| Gate["人工审批《状态变更提案》"]
     Gate -->|"check_continuity.py 连续性门禁"| B
+    B -.->|"改旧章 / 调大纲 (revision-rollback)"| Beat
 ```
 
 整套流程的核心运行逻辑可以概括为 4 句话：
@@ -68,11 +69,11 @@ keyako-novel/                      # 【外层仓】引擎本身（可自由迭�
 python3 scripts/init_book.py my-first-book --title "你的书名" --genre "都市悬疑" --git
 ```
 
-这会把 `templates/` 完整复制到 `workspace/my-first-book/` 并填好基础配置。
+这会把 `templates/` 的书稿骨架复制到 `workspace/my-first-book/` 并安全填好基础配置（默认跳过 `_template.md` / `_beat-template.md` 以避免与外层引擎模板版本漂移；如希望书稿脱离外层仓独立携带模板，可附加 `--include-templates`）。
 
 ### 阶段 1：开书共创与定纲（`book-init`）
 
-打开你常用的 AI 编程/写作工具（Claude Code、Cursor、Gemini CLI 等），因为根目录有 `AGENTS.md`（及软链 `CLAUDE.md`），AI 会自动按路由调用 `skills/book-init/SKILL.md`。
+打开你常用的 AI 编程/写作工具（Claude Code、Cursor、Gemini CLI 等），因为根目录有 `AGENTS.md`（及软链 `CLAUDE.md`、`GEMINI.md`），AI 会自动按路由调用 `skills/book-init/SKILL.md`。
 
 * **怎么触发（直接对 AI 说）**：
   > “我要给 `workspace/my-first-book` 开书，请按 `book-init` 流程和我一起探讨。我大概想写一个【你的题材与初步想法】，先别直接出完整大纲，我们一步步定。”
@@ -166,8 +167,36 @@ python3 -m unittest discover -s tests -v
 
 ---
 
-## 六、边写边迭代引擎的 3 条实践约定
+## 六、书稿级进阶配置速查（`.novel-kit.yaml`）
 
-1. **个案留在本书，通用回流引擎**：写某本书时临时想到的专属规则，写在 `workspace/<书名>/constitution.md` 或 `local-skills/`；只有确认对以后所有书都通用的改进，才抽象进外层 `keyako-novel/skills/` 或 `scripts/`。
-2. **改引擎先拿 `examples/demo-book/` 做回归**：修改 Skill 提示词或脚本后，先对内置的 2 章示例书跑一遍 `check_continuity.py`、`pack_context.py` 和 `lint_prose.py`，确认没改坏再用到真实书稿。
+每本书根目录的 `.novel-kit.yaml` 会被 `pack_context.py`、`check_continuity.py` 和 `lint_prose.py` 自动读取，你可以按题材特点随时覆盖默认行为，无需修改外层引擎脚本：
+
+```yaml
+schema_version: 1
+word_target_per_chapter: 8500
+
+# 可选叠加技法（优先加载本书 local-skills/<name>/SKILL.md 或 <name>.md，其次引擎 skills/）
+enabled_craft_skills: []
+
+lint:
+  # 留空默认使用跨题材双字阈值（轻轻: 3.0, 微微: 3.0），避免误伤武侠“轻功/微臣”
+  # 日轻/校园如需更严格单字预警，可取消注释覆盖：
+  density_limits: {轻: 4.5, 微: 3.5}
+  max_em_dash_per_k: 4.5          # 全文破折号密度上限（次/千字）
+  max_ellipsis_per_k: 6.0         # 全文省略号密度上限（次/千字）
+  max_same_para_lead: 3           # 连续同首字起手自然段预警阈值
+  repeat_phrase_threshold: 4      # 单章高频短语复读预警阈值
+  word_target_tolerance: 0.35     # 相对目标字数偏差提示比例
+
+context:
+  max_reader_known_entries: 40    # 超过此条目数时自动折叠早期低相关条目
+  recent_reader_known_chapters: 8 # 始终完整保留最近 N 章的 reader-known 条目
+```
+
+---
+
+## 七、边写边迭代引擎的 3 条实践约定
+
+1. **个案留在本书，通用回流引擎**：写某本书时临时想到的专属规则，写在 `workspace/<书名>/.novel-kit.yaml`、`constitution.md` 或 `local-skills/`；只有确认对以后所有书都通用的改进，才抽象进外层 `keyako-novel/skills/` 或 `scripts/`。
+2. **改引擎先跑回归与单测**：修改 Skill 提示词或脚本后，先运行 `python3 -m unittest discover -s tests -v`，再对内置的 2 章示例书 `examples/demo-book/` 跑一遍 `check_continuity.py --strict`、`pack_context.py` 和 `lint_prose.py`，确认没改坏再用到真实书稿。
 3. **依赖 `schema_version` 平滑演进**：每本书的 `.novel-kit.yaml` 均带有 `schema_version: 1`。日后如果要给伏笔或角色卡增加新字段，脚本可按版本号兼容旧书，避免升级引擎影响正在连载的作品。
