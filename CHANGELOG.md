@@ -7,13 +7,34 @@
 ## [Unreleased]
 
 ### Added
-- 
+-
 
 ### Changed
-- **`templates/bible/characters/_template.md` 增加「称呼与内心指代」字段**：在角色卡「声线与说话风格」下新增固定子项，明确角色口头称呼与本人 POV 视角内心指代规则，防止交叉视角写作时直呼熟人全名产生疏离感。
+-
 
 ### Fixed
-- 
+-
+
+## [0.1.2] - 2026-12-09
+
+### Added
+- **Gemini CLI 独立防剧透子代理与总控兼容**：新增 `.gemini/agents/chapter-drafter.md` 与 `.gemini/agents/chapter-polisher.md`，以及 `GEMINI.md -> AGENTS.md` 软链接，支持在独立干净上下文窗口中执行写稿与润色，切断同会话历史剧透污染。
+- **共享核心库与自动化测试套件**：新增零依赖公共库 `scripts/_lib.py` 与单元测试套件 `tests/test_engine.py`（11 项测试覆盖多行 YAML、多视角、防剧透剥离、水位线过滤、连续性错误分支与复读检测）；补全 `examples/demo-book/manuscript/chapters/ch002/draft.md`。
+- **逆向改稿与大纲校准 Skill**：新增 `skills/revision-rollback/SKILL.md`，支持推翻重写已 `synced` 旧章及中期修订大纲时的台账影响审计与安全回滚。
+
+### Changed
+- **`templates/bible/characters/_template.md` 增加「称呼与内心指代」字段与防脸谱化提示**：在角色卡「声线与说话风格」下新增固定子项，明确角色口头称呼与本人 POV 视角内心指代规则；新增微动作克制提示与禁止提前放入后期爆点台词的约束。
+- **防剧透反向注入与会话级隔离升级**：改造 `templates/manuscript/chapters/_beat-template.md`、`templates/constitution.md` 及 `book-init`/`chapter-beat`/`chapter-draft`/`chapter-polish` 规范，禁止在写稿可见区抄录 `author-truth.md` 原文，改用「角色行为边界」+ `<!-- author-only ... -->` 物理剥离块；`AGENTS.md` 新增会话级隔离与可选技法叠加铁律。
+- **长章分批与百章级记忆架构升级**：`beat.md` 新增 `status: drafting`、`drafted_scenes` 及多视角列表 `pov: [a, b]` 支持；`pack_context.py` 新增 `--scene` / `--resume` / `--include-current-known`、长章前半段场景骨架提取、章节水位线过滤（防重写旧章时间穿越）、`reader-known.md` 长篇自动折叠裁剪、非 POV 角色防读心过滤以及 `.novel-kit.yaml` 的 `enabled_craft_skills` 自动注入；`rolling-summary.md` 与 `state-sync` 升级为三层滚动摘要（总梗概 + 分卷摘要 + 近 8 章自动淘汰）。
+- **`scripts/lint_prose.py` 改为题材可配置并新增结构/复读质检**：读取 `.novel-kit.yaml` 的 `lint:` 配置区块，默认改为跨题材双字叠词阈值（`轻轻`/`微微`）避免误伤武侠/古风；新增全文破折号/省略号密度、连续段首句式同构、角色微动作高频复读、高频短语复读（豁免 `glossary.md` 词条与角色名）及目标字数偏差提示。
+- **`scripts/check_continuity.py` 全面补齐门禁校验**：新增 `.novel-kit.yaml` 与 `schema_version` / `enabled_craft_skills` 校验、多视角 `pov` 列表兼容、`status` 与伏笔枚举校验、`mentions` 缺卡与 `_index.md` 遗漏检查、跨章未 `synced` 断层警告及 `unplanted` 漏埋伏笔检查。
+- **`scripts/init_book.py` 防模板漂移与安全序列化**：默认不再将 `_template.md` / `_beat-template.md` 拷贝进书稿目录（提供 `--include-templates` 选项），并使用引号感知 YAML 序列化防止特殊字符书名损坏配置。
+
+### Fixed
+- 修复 `parse_frontmatter` 不支持标准多行 YAML 列表（导致静默降级为空列表）及行内 `#` 注释误截断带 `#` 引号字符串的 Bug。
+- 修复 `pack_context.py` 中 `strip_hidden_sections` 漏掉 `###` 三级隐藏标题、误杀含“秘密”的公开标题、`filter_glossary` 子串误删词条、`filter_character_state` 因括号提及他人名或带缩进子行导致误匹配/漏保留、以及多行缩进 `author_truth` 泄漏的 Bug。
+- 修复 `check_continuity.py` 将空规划目录误判为 `latest_ch_num` 导致伏笔提前误报逾期，以及 `pov` 列表被强转为字符串误报的 Bug。
+- 修正 `AGENTS.md` 中对 `templates/.novel-kit.yaml` 的路径描述错位。
 
 ## [0.1.1] - 2026-12-05
 
