@@ -35,11 +35,13 @@ flowchart TD
 keyako-novel/                      # 【外层仓】引擎本身（可自由迭代、公开或同步）
 ├── .git/                          # 外层 Git 历史：只记录 Skill、模板、脚本的更新
 ├── .gitignore                     # 已忽略 workspace/*，外层 Git 完全看不见你的真实书稿
-├── AGENTS.md                      # AI 总控规范（CLAUDE.md 为其软链接）
-├── skills/                        # 6 个核心流程 SKILL.md
-├── scripts/                       # 零依赖 Python 确定性工具脚本
+├── AGENTS.md                      # AI 总控规范（CLAUDE.md / GEMINI.md 为其软链接）
+├── .gemini/agents/                # Gemini CLI 独立防剧透子代理（chapter-drafter / chapter-polisher）
+├── skills/                        # 7 个核心流程 SKILL.md（含 revision-rollback）
+├── scripts/                       # 零依赖 Python 确定性工具脚本（含共享解析库 _lib.py）
 ├── templates/                     # 开新书的空白模板
-├── examples/demo-book/            # 2 章演示样例书（专门用来测试引擎迭代，不碰真稿）
+├── examples/demo-book/            # 2 章完整演示样例书（专门用来测试引擎迭代，不碰真稿）
+├── tests/                         # 零依赖引擎自动化单元测试（unittest）
 └── workspace/                     # 真实写作区（外层 Git 忽略）
     └── my-book/                   # 【内层仓】你的真实小说（可单独 git init 推到私有远端）
         ├── .git/                  # 内层独立 Git 历史：记章节改稿、剧情分支与设定回溯
@@ -98,55 +100,68 @@ python3 scripts/init_book.py my-first-book --title "你的书名" --genre "都�
   > “请用 `chapter-beat` 帮我策划 `workspace/my-first-book` 的 `ch002` 细纲。”
 * **运作过程**：AI 读取大纲、上章末尾、角色当前状态、逾期/临近伏笔以及 `author-truth.md`，优先围绕 **1 条贯穿事件或连续动线**（控制无因果硬切 ≤ 1 次）设计 3–5 个场景节拍，标明各场建议篇幅、场景衔接方式、信息披露边界与章末钩子，为日常闲笔留出呼吸感。你调整并拍板后，AI 写入 `manuscript/chapters/ch002/beat.md`，并在 YAML 头部标记 `status: beat_approved`。
 
-#### 第 2 步：防剧透上下文打包与正文写作（`chapter-draft`）
+#### 第 2 步：防剧透上下文打包与正文写作（`chapter-draft` / `@chapter-drafter`）
+* **会话级防剧透隔离（强烈建议）**：如果当前会话刚做完 `chapter-beat`（读过 `author-truth.md`），**请勿在同一上下文里直接写正文**：
+  * **Gemini CLI 用户**：在 `~/.gemini/settings.json` 中开启 `{"experimental": {"enableAgents": true}}` 后，直接用 `@chapter-drafter` 触发仓库内置的独立子代理（位于 `.gemini/agents/chapter-drafter.md`），它在全新干净上下文窗口中运行，彻底切断主会话剧透记忆。
+  * **Gemini 网页/桌面端或无 Subagent 环境**：先在终端运行 `pack_context.py`，再**新开一个空白对话**粘贴上下文写稿。
 * **怎么触发**：
-  > “`ch002` 细纲已批准，请先运行 `pack_context.py` 打包上下文，再按 `chapter-draft` 写 `ch002` 正文。”
+  > “`@chapter-drafter` 请基于 `workspace/my-first-book` 的 `ch002` 细纲，先运行 `pack_context.py` 打包上下文，再按 `chapter-draft` 写 `ch002` 正文（长章按场景分段，这次先写场景 1）。”
 * **运作过程**：
-  1. `scripts/pack_context.py` 会按 `beat.md` 中的 `cast` 与 `foreshadowing_touch` 精确拼装上下文，**自动剥离** `author-truth.md`、后续大纲、世界观隐藏规则、伏笔的 `author_truth` 行、角色卡的隐藏设定，并按 `cast` 与 `first_appearance` 过滤未登场角色的动态快照与专有名词词条；同时自动带入前章及本章已写段落的末尾 2000 字用于续写衔接。
-  2. AI 基于干净上下文，遵守反设定报幕（As You Know, Bob）、反行程播报硬衔接与第三人称限制视角规则（关键被追问时允许镜头抽离半步留白）落笔，输出到 `manuscript/chapters/ch002/draft.md`。当单章目标字数 ≥ 5000 字（如日轻 8000–10000 字长章）时，自动按场景分 3–4 批协作追加，每批写完暂停由你把关节奏与口吻。
+  1. `scripts/pack_context.py` 会读取 `.novel-kit.yaml`（自动注入 `enabled_craft_skills`），按 `beat.md` 的 `cast`、`pov` 与 `foreshadowing_touch` 精确拼装上下文，**物理剥离** `author-truth.md`、后续大纲、`<!-- author-only ... -->` 策划备忘、旧版 `严禁说破` 剧透原文、多行 `author_truth`、任意层级隐藏小节，并按章节水位线过滤 `reader-known.md` 与 `rolling-summary.md`（防止返工旧章时间穿越）、对非 POV 角色隐藏 `内心隐秘状态`（防止限制视角读心）。
+  2. 长章分段续写（`--scene N --resume`）时，除末尾 2000 字外还会自动提取前半段已写内容的场景骨架，消除 2000 字窗口外的章内记忆黑洞，并在 `beat.md` 中用 `status: drafting` 与 `drafted_scenes` 追踪进度。
+  3. AI 基于干净上下文，遵守反设定报幕、反行程播报硬衔接、微动作克制（防脸谱化刷屏）与限制视角边界落笔，输出到 `manuscript/chapters/ch002/draft.md`。
 
-#### 第 3 步：程序化初筛与声线去味（`chapter-polish`）
+#### 第 3 步：程序化初筛与声线去味（`chapter-polish` / `@chapter-polisher`）
 * **怎么触发**：
-  > “请用 `chapter-polish` 审一下 `ch002` 的初稿，先跑 `lint_prose.py`，再给我改前改后对照。”
-* **运作过程**：AI 先运行 `scripts/lint_prose.py` 扫描高频 AI 腔、呼吸套话换皮、自定义黑名单、高频修饰词密度预警（`轻`/`微`）以及限制视角提示（`pov-camera-hint`）；再对照角色卡复核 7 类问题（含配角设定报幕、物理常识与单场道具一致性、无意视角滑出与刻意留白的区分），输出**改前 / 改后对照表**。你挑选要采纳的条目后，AI 只做局部精准替换，绝不篡改剧情事实。
+  > “`@chapter-polisher` 请用 `chapter-polish` 审一下 `workspace/my-first-book` 的 `ch002` 初稿，先跑 `lint_prose.py`，再给我改前改后对照。”
+* **运作过程**：独立子代理先运行 `scripts/lint_prose.py`（自动读取 `.novel-kit.yaml` 的题材专属 `lint` 阈值），扫描高频 AI 腔、呼吸套话换皮、自定义黑名单、可配置修饰词密度、全文破折号/省略号密度、连续段首句式同构、角色微动作高频复读及高频短语复读；再对照角色卡复核 8 类问题，输出**改前 / 改后对照表**。你挑选要采纳的条目后，AI 只做局部精准替换，绝不篡改剧情事实。
 
 #### 第 4 步：章后状态提取与人工审批回写（`state-sync`）
 * **怎么触发**：
   > “`ch002` 定稿了，请用 `state-sync` 提取本章状态变更提案。”
 * **运作过程**：
-  1. AI 对比定稿与旧台账，输出一份**只读的 6 块《第 2 章状态变更提案》**：A. 读者已知新增、B. 伏笔变动、C. 角色动态快照与新角色建卡、D. 双层滚动摘要、E. **静态设定与词条锚定**（回捞正文中敲定的社团名、人数、时间细节及常驻配角词条写入 `bible/`）、F. 连贯性风险预警。
+  1. AI 对比定稿与旧台账，输出一份**只读的 6 块《第 2 章状态变更提案》**：A. 带章节前缀的读者已知新增、B. 伏笔变动（含 `unplanted -> active` 落地核对）、C. 带防读心分层的角色动态快照与新角色建卡、D. **三层滚动摘要**（总梗概 + 分卷摘要 + 近 8 章滑动窗口自动淘汰归档）、E. 静态设定与词条锚定、F. 连贯性风险预警。
   2. 你核对或删改其中几条并回复确认后，AI 才把变更写入 `tracking/` 和 `bible/`，并将 `beat.md` 标为 `status: synced`。
   3. 最后运行 `scripts/check_continuity.py` 过一遍确定性连续性门禁，确认无误后进入下一章。
 
+#### 可选分支：推翻重写旧章或中期调整大纲（`revision-rollback`）
+* **怎么触发**：
+  > “我要推翻修改 `workspace/my-first-book` 的 `ch004`，请用 `revision-rollback` 评估受影响的台账并给我《回滚与校准提案》。”
+* **运作过程**：AI 审计所有 `>= ch004` 的 `reader-known`、伏笔状态、角色快照与下游冲突章节，经你确认后安全回滚台账并运行 `check_continuity.py` 校验。
+
 ---
 
-## 四、6 个核心 Skill 权限与防剧透边界速查
+## 四、7 个核心 Skill 权限与防剧透边界速查
 
 | Skill 名称 | 能否读 `author-truth.md` | 能否改 `bible/` 与 `tracking/` | 核心人工拍板点 |
 | :--- | :--- | :--- | :--- |
 | `book-init` | 允许（初始拆分） | 分步确认后写入 | 故事核、创作宪法、卷纲与初始人设 |
 | `idea-triage` | 允许（核对冲突） | 确认后才写入 | 决定碎片晋升去向或归档 |
-| `chapter-beat` | **允许**（转为可披露线索） | 禁止（只写 `beat.md`） | 拍板连续动线、场景节拍与 `status: beat_approved` |
-| `chapter-draft` | **严格禁止** | 禁止（只写 `draft.md`） | 长章分段把关节奏、口吻与衔接 |
-| `chapter-polish` | **严格禁止** | 禁止（只改 `draft.md`） | 勾选要采纳的润色对照项 |
+| `chapter-beat` | **允许**（转为行为边界） | 禁止（只写 `beat.md`） | 拍板连续动线、多视角节拍与 `status: beat_approved` |
+| `chapter-draft` | **严格禁止（独立子代理）** | 禁止（只写 `draft.md`） | 长章分段把关节奏、口吻与衔接 |
+| `chapter-polish` | **严格禁止（独立子代理）** | 禁止（只改 `draft.md`） | 勾选要采纳的润色对照项 |
 | `state-sync` | 允许（核对揭示状态） | **审批后才写入** | 审核 6 块《状态变更提案》，防静默篡改与吃书 |
+| `revision-rollback` | 允许（审计影响面） | **审批后才回滚** | 审核《回滚与校准提案》，安全返工旧章或调纲 |
 
 ---
 
 ## 五、配套脚本速查（Python 3 标准库，零依赖）
 
 ```bash
-# 1. 初始化一本新书（加 --git 自动开启内层独立 Git 仓库）
+# 1. 初始化一本新书（加 --git 自动开启内层独立 Git 仓库，默认不复制冗余模板文件）
 python3 scripts/init_book.py <book-slug> --title "<书名>" --genre "<题材>" --git
 
-# 2. 按章组装防剧透写稿上下文（自动按 cast/first_appearance 过滤，并支持长章已写末尾续写衔接）
-python3 scripts/pack_context.py <book-dir> <chXXX>
+# 2. 按章组装防剧透写稿上下文（支持长章 --scene N --resume、章节水位线与可选技法加载）
+python3 scripts/pack_context.py <book-dir> <chXXX> [--scene N] [--resume]
 
-# 3. 运行全书确定性连续性门禁（检查死人复活、角色卡缺失、伏笔逾期/倒置、未批先写）
+# 3. 运行全书确定性连续性门禁（检查配置版本、死人复活、缺卡/索引、多视角、跨章断层、漏埋/逾期伏笔）
 python3 scripts/check_continuity.py <book-dir> [--strict]
 
-# 4. 扫描指定章节的高频 AI 腔、黑名单、视角提示（pov-camera-hint）与高频修饰词密度预警
+# 4. 扫描指定章节的高频 AI 腔、自定义阈值密度、标点密度、段首同构及角色微动作/短语复读
 python3 scripts/lint_prose.py <book-dir> <chXXX>
+
+# 5. 运行引擎零依赖自动化单元测试套件
+python3 -m unittest discover -s tests -v
 ```
 
 ---

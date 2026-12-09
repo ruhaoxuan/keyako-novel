@@ -1,4 +1,4 @@
-# 书稿配置文件（由 init_book.py 自动生成）
+# 书稿配置文件（由 init_book.py 自动生成，scripts/*.py 会自动读取此配置）
 schema_version: 1
 book_slug: my-novel
 title: 未命名作品
@@ -6,5 +6,24 @@ genre: 待定
 pov: 第三人称限制视角
 word_target_per_chapter: 2500
 
-# 本书启用的可选技法 Skill（放置于引擎 skills/ 或本书 local-skills/）
+# 本书启用的可选技法 Skill（优先从本书 local-skills/<name>/SKILL.md 或 <name>.md 加载，其次从引擎 skills/ 加载）
 enabled_craft_skills: []
+
+# 本书专属去味扫描配置（供 lint_prose.py 读取，按题材自由覆盖）
+lint:
+  # 高频修饰词密度预警阈值（次/千字）。留空则采用跨题材默认的双字叠词阈值（轻轻: 3.0, 微微: 3.0）。
+  # 若写日轻/校园需要更严格的单字预警，可取消下行注释：
+  # density_limits: {轻: 4.5, 微: 3.5}
+  density_limits: {}
+  max_em_dash_per_k: 4.5
+  max_ellipsis_per_k: 6.0
+  max_same_para_lead: 3
+  repeat_phrase_min_len: 4
+  repeat_phrase_threshold: 4
+  word_target_tolerance: 0.35
+  enable_translationese_degree: true
+
+# 长篇上下文装配裁剪参数（供 pack_context.py 读取）
+context:
+  max_reader_known_entries: 40
+  recent_reader_known_chapters: 8

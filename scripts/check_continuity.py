@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""确定性连续性校验门禁：检查死人复活、角色卡缺失、伏笔时间倒置或逾期、未批先写。"""
+"""确定性连续性校验门禁：检查配置版本、死人复活、角色卡与索引缺失、多视角校验、跨章断层、伏笔生命周期与未批先写。"""
 
 from __future__ import annotations
 
@@ -8,51 +8,38 @@ import re
 import sys
 from pathlib import Path
 
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 
-def parse_frontmatter(text: str) -> dict[str, object]:
-    match = re.match(r"^---\s*\n(.*?)\n---\s*\n?", text, re.S)
-    if not match:
-        return {}
-    meta: dict[str, object] = {}
-    for line in match.group(1).splitlines():
+from _lib import (  # noqa: E402
+    SUPPORTED_SCHEMA_VERSIONS,
+    VALID_BEAT_STATUSES,
+    VALID_FORESHADOW_STATUSES,
+    chapter_num,
+    load_book_config,
+    load_characters_meta,
+    normalize_str_list,
+    parse_foreshadowing,
+    parse_frontmatter,
+    resolve_craft_skill_path,
+)
+
+
+def parse_character_index_ids(index_path: Path) -> set[str]:
+    """解析 bible/characters/_index.md 表格中的已登记角色 ID。"""
+    if not index_path.exists():
+        return set()
+    ids: set[str] = set()
+    for line in index_path.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
-        if not stripped or stripped.startswith("#") or ":" not in stripped:
+        if not stripped.startswith("|") or re.match(r"^\|[\s:\-|]+\|$", stripped):
             continue
-        key, val = stripped.split(":", 1)
-        key = key.strip()
-        val = re.sub(r"\s+#.*$", "", val).strip()
-        if val.startswith("[") and val.endswith("]"):
-            inner = val[1:-1].strip()
-            meta[key] = [x.strip().strip("'\"") for x in inner.split(",") if x.strip()]
-        else:
-            meta[key] = val.strip("'\"")
-    return meta
-
-
-def ch_num(ch: str) -> int:
-    m = re.search(r"(\d+)", str(ch or ""))
-    return int(m.group(1)) if m else 0
-
-
-def parse_foreshadowing(path: Path) -> dict[str, dict[str, str]]:
-    if not path.exists():
-        return {}
-    text = path.read_text(encoding="utf-8")
-    blocks = re.split(r"(?=^##\s+)", text, flags=re.M)
-    items: dict[str, dict[str, str]] = {}
-    for block in blocks:
-        m = re.match(r"^##\s+([A-Za-z0-9_-]+)\s*\|\s*(.+)", block.strip())
-        if not m:
-            continue
-        fid = m.group(1)
-        info: dict[str, str] = {"title": m.group(2).strip()}
-        for ln in block.splitlines()[1:]:
-            kv = re.match(r"^\s*-\s*\*\*([a-zA-Z0-9_]+)\*\*\s*:\s*(.*)$", ln)
-            if kv:
-                val = re.sub(r"\s+#.*$", "", kv.group(2)).strip()
-                info[kv.group(1)] = val
-        items[fid] = info
-    return items
+        cols = [c.strip().strip("`") for c in stripped.strip("|").split("|")]
+        if cols and cols[0] and cols[0] not in ("ID", "id", "（示例）"):
+            ids.add(cols[0])
+    return ids
 
 
 def main() -> int:
@@ -69,16 +56,31 @@ def main() -> int:
     errors: list[str] = []
     warnings: list[str] = []
 
-    # 1. 加载角色卡
-    chars: dict[str, dict[str, object]] = {}
-    char_dir = book_dir / "bible" / "characters"
-    if char_dir.exists():
-        for f in sorted(char_dir.glob("*.md")):
-            if f.name.startswith("_"):
-                continue
-            meta = parse_frontmatter(f.read_text(encoding="utf-8"))
-            cid = str(meta.get("id") or f.stem)
-            chars[cid] = meta
+    # 0. 检查 .novel-kit.yaml 配置与 schema_version
+    book_cfg, raw_cfg, cfg_exists = load_book_config(book_dir)
+    if not cfg_exists:
+        warnings.append("缺少 .novel-kit.yaml 配置文件，已使用默认引擎配置")
+    else:
+        sv = raw_cfg.get("schema_version")
+        if sv not in SUPPORTED_SCHEMA_VERSIONS:
+            errors.append(
+                f".novel-kit.yaml 的 schema_version={sv!r} 不受当前引擎支持"
+                f"（支持版本：{sorted(SUPPORTED_SCHEMA_VERSIONS)}）"
+            )
+        for sname in normalize_str_list(book_cfg.get("enabled_craft_skills")):
+            if not resolve_craft_skill_path(book_dir, REPO_ROOT, sname):
+                warnings.append(
+                    f".novel-kit.yaml 启用了可选技法 '{sname}'，但未在 local-skills/ 或引擎 skills/ 中找到对应文件"
+                )
+
+    # 1. 加载角色卡并核对 _index.md 一致性
+    chars = load_characters_meta(book_dir)
+    index_path = book_dir / "bible" / "characters" / "_index.md"
+    if index_path.exists():
+        indexed_ids = parse_character_index_ids(index_path)
+        for cid in chars:
+            if cid not in indexed_ids:
+                warnings.append(f"角色卡 '{cid}' 未登记在 bible/characters/_index.md 索引表中")
 
     # 2. 加载伏笔台账
     foreshadows = parse_foreshadowing(book_dir / "tracking" / "foreshadowing.md")
@@ -88,68 +90,126 @@ def main() -> int:
     chapter_dirs = (
         sorted(
             [d for d in chapters_dir.iterdir() if d.is_dir() and re.match(r"^ch\d+$", d.name)],
-            key=lambda p: ch_num(p.name),
+            key=lambda p: chapter_num(p.name),
         )
         if chapters_dir.exists()
         else []
     )
 
-    latest_ch_num = max((ch_num(d.name) for d in chapter_dirs), default=0)
+    latest_written_ch = 0
+    latest_synced_ch = 0
+    chapter_states: list[tuple[int, str, str, bool]] = []
 
     for cdir in chapter_dirs:
         cname = cdir.name
-        cnum = ch_num(cname)
+        cnum = chapter_num(cname)
         beat_file = cdir / "beat.md"
         draft_file = cdir / "draft.md"
 
         if not beat_file.exists():
             warnings.append(f"{cname}: 缺少 beat.md 细纲文件")
+            if draft_file.exists():
+                latest_written_ch = max(latest_written_ch, cnum)
             continue
 
-        meta = parse_frontmatter(beat_file.read_text(encoding="utf-8"))
-        status = str(meta.get("status", ""))
-        pov = str(meta.get("pov", ""))
-        cast = meta.get("cast", [])
-        cast_ids = cast if isinstance(cast, list) else []
-        f_touch = meta.get("foreshadowing_touch", [])
-        f_ids = f_touch if isinstance(f_touch, list) else []
+        meta, _ = parse_frontmatter(beat_file.read_text(encoding="utf-8"))
+        declared_ch = str(meta.get("chapter", "")).strip()
+        status = str(meta.get("status", "")).strip()
+        pov_ids = normalize_str_list(meta.get("pov"))
+        cast_ids = normalize_str_list(meta.get("cast"))
+        mention_ids = normalize_str_list(meta.get("mentions"))
+        f_ids = normalize_str_list(meta.get("foreshadowing_touch"))
+
+        if declared_ch and declared_ch != cname:
+            warnings.append(f"{cname}: beat.md 声明 chapter='{declared_ch}'，与目录名 '{cname}' 不一致")
+
+        if not status:
+            warnings.append(f"{cname}: beat.md 缺少 status 字段")
+        elif status not in VALID_BEAT_STATUSES:
+            errors.append(
+                f"{cname}: beat.md 的 status='{status}' 非法"
+                f"（允许值：{', '.join(sorted(VALID_BEAT_STATUSES))}）"
+            )
 
         if draft_file.exists() and status == "beat_draft":
-            warnings.append(f"{cname}: 已存在 draft.md，但 beat.md 状态仍为 beat_draft")
+            warnings.append(f"{cname}: 已存在 draft.md，但 beat.md 状态仍为 beat_draft（未批先写）")
 
-        if pov and pov not in cast_ids:
-            warnings.append(f"{cname}: 视角角色 pov='{pov}' 未列入 cast 中")
+        if draft_file.exists() or status in ("drafting", "drafted", "synced"):
+            latest_written_ch = max(latest_written_ch, cnum)
+        if status == "synced":
+            latest_synced_ch = max(latest_synced_ch, cnum)
+
+        chapter_states.append((cnum, cname, status, draft_file.exists()))
+
+        for pid in pov_ids:
+            if pid not in cast_ids:
+                warnings.append(f"{cname}: 视角角色 pov='{pid}' 未列入 cast 中")
 
         for cid in cast_ids:
             if cid not in chars:
                 errors.append(f"{cname}: cast 中引用的角色 '{cid}' 缺少角色卡文件")
                 continue
-            cmeta = chars[cid]
-            death_ch = str(cmeta.get("death_chapter", ""))
-            if str(cmeta.get("status", "")) == "dead" and death_ch and cnum > ch_num(death_ch):
+            cinfo = chars[cid]
+            death_ch = str(cinfo.get("death_chapter", "")).strip()
+            if str(cinfo.get("status", "")).strip() == "dead" and death_ch and cnum > chapter_num(death_ch):
                 errors.append(
                     f"{cname}: 角色 '{cid}' 已于 {death_ch} 死亡，却再次出现在 cast 中"
                     "（若是回忆/提及请移至 mentions）"
                 )
 
+        for mid in mention_ids:
+            if mid not in chars:
+                warnings.append(f"{cname}: mentions 中引用的角色 '{mid}' 缺少角色卡文件（请核对拼写或补卡）")
+
         for fid in f_ids:
             if fid not in foreshadows:
                 warnings.append(f"{cname}: foreshadowing_touch 引用了未登记的伏笔 ID '{fid}'")
 
+    # 3.5 检查跨章状态断层（前章尚未 synced，后章已动笔或写完）
+    for idx in range(1, len(chapter_states)):
+        prev_num, prev_name, prev_status, _ = chapter_states[idx - 1]
+        cur_num, cur_name, cur_status, cur_has_draft = chapter_states[idx]
+        if (cur_has_draft or cur_status in ("drafting", "drafted", "synced")) and prev_status != "synced":
+            warnings.append(
+                f"{cur_name}: 已进入写作/定稿阶段，但前序章节 {prev_name} 当前状态仍为 '{prev_status or '未设置'}'（建议先补做 state-sync）"
+            )
+
     # 4. 检查伏笔生命周期逻辑
     for fid, info in foreshadows.items():
-        status = info.get("status", "")
-        planted = ch_num(info.get("planted_ch", ""))
-        target = ch_num(info.get("target_ch", ""))
-        resolved = ch_num(info.get("resolved_ch", ""))
+        status = str(info.get("status", "")).strip().lower()
+        planted_raw = str(info.get("planted_ch", "")).strip()
+        target_raw = str(info.get("target_ch", "")).strip()
+        resolved_raw = str(info.get("resolved_ch", "")).strip()
+        planted = chapter_num(planted_raw)
+        target = chapter_num(target_raw)
+        resolved = chapter_num(resolved_raw)
 
-        if status == "resolved" and planted and resolved and resolved < planted:
-            errors.append(f"伏笔 {fid}: 回收章({info.get('resolved_ch')})早于埋设章({info.get('planted_ch')})")
-        if status == "active" and target and latest_ch_num > target:
-            warnings.append(
-                f"伏笔 {fid}（{info.get('title', '')}）已逾期：计划 {info.get('target_ch')} 回收，"
-                f"当前已推进至 ch{latest_ch_num:03d}"
+        if status not in VALID_FORESHADOW_STATUSES:
+            errors.append(
+                f"伏笔 {fid}: status='{status}' 非法"
+                f"（允许值：{', '.join(sorted(VALID_FORESHADOW_STATUSES))}）"
             )
+            continue
+
+        if status == "resolved":
+            if not resolved:
+                errors.append(f"伏笔 {fid}（{info.get('title', '')}）状态为 resolved，但缺少 resolved_ch")
+            elif planted and resolved < planted:
+                errors.append(f"伏笔 {fid}: 回收章({resolved_raw})早于埋设章({planted_raw})")
+        elif status == "active":
+            if not planted:
+                warnings.append(f"伏笔 {fid}（{info.get('title', '')}）状态为 active，但未填写 planted_ch")
+            if target and latest_written_ch > target:
+                warnings.append(
+                    f"伏笔 {fid}（{info.get('title', '')}）已逾期：计划 {target_raw} 回收，"
+                    f"当前正文已推进至 ch{latest_written_ch:03d}"
+                )
+        elif status == "unplanted":
+            if planted and latest_synced_ch >= planted:
+                warnings.append(
+                    f"伏笔 {fid}（{info.get('title', '')}）计划于 {planted_raw} 埋设，"
+                    f"但 ch{latest_synced_ch:03d} 已完成同步而状态仍为 unplanted（可能漏埋或忘改状态）"
+                )
 
     # 5. 输出报告
     print(f"连续性检查完成：{book_dir.name}（共扫描 {len(chapter_dirs)} 章、{len(chars)} 张角色卡、{len(foreshadows)} 条伏笔）")
