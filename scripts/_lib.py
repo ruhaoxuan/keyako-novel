@@ -28,6 +28,7 @@ DEFAULT_BOOK_CONFIG: dict[str, Any] = {
         "repeat_phrase_threshold": 4,
         "word_target_tolerance": 0.35,
         "enable_translationese_degree": True,
+        "modern_register_check": True,
     },
     "context": {
         "max_reader_known_entries": 40,

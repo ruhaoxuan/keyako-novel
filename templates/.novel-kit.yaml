@@ -22,6 +22,8 @@ lint:
   repeat_phrase_threshold: 4
   word_target_tolerance: 0.35
   enable_translationese_degree: true
+  # 现代日常/都市/校园语域检查（拦半文言“便”、伪量化“了一分”、四字填充词“不紧不慢/若有似无”及考评标签“接得很顺口”；古风/武侠可设为 false）
+  modern_register_check: true
 
 # 长篇上下文装配裁剪参数（供 pack_context.py 读取）
 context:

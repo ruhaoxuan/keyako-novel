@@ -187,6 +187,7 @@ lint:
   max_same_para_lead: 3           # 连续同首字起手自然段预警阈值
   repeat_phrase_threshold: 4      # 单章高频短语复读预警阈值
   word_target_tolerance: 0.35     # 相对目标字数偏差提示比例
+  modern_register_check: true     # 现代日常语域检查（拦半文言“便”/“了一分”/“不紧不慢”/考评标签；古风可关）
 
 context:
   max_reader_known_entries: 40    # 超过此条目数时自动折叠早期低相关条目

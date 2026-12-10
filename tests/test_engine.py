@@ -316,6 +316,41 @@ class TestContinuityAndLint(unittest.TestCase):
             self.assertIn("段落起手同构", lint.stdout)
             self.assertIn("角色微动作高频复读（沈炼）：「摩挲刀柄」", lint.stdout)
 
+    def test_lint_modern_register_check_and_toggle(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp) / "campus-book"
+            run_script("init_book.py", "campus-book", "--dest", str(book_dir))
+            ch1 = book_dir / "manuscript" / "chapters" / "ch001"
+            ch1.mkdir(parents=True)
+            (ch1 / "beat.md").write_text(
+                "---\nchapter: ch001\nstatus: drafted\npov: hero\ncast: []\n---\n", encoding="utf-8"
+            )
+            (ch1 / "draft.md").write_text(
+                "他手里拎着便当和便签，哪怕即便再方便也不急。\n"
+                "秋人接得很顺口。他不紧不慢地往前走，脚步便自然放慢了一分，空气里浮着若有似无的花香。\n",
+                encoding="utf-8",
+            )
+            # 默认 modern_register_check: true 应命中四类隐性 AI 腔，且不误杀 便当/便签/方便/即便
+            lint_on = run_script("lint_prose.py", str(book_dir), "ch001")
+            self.assertEqual(lint_on.returncode, 0, lint_on.stderr)
+            self.assertIn("pattern:literary-bian", lint_on.stdout)
+            self.assertIn("pattern:pseudo-quantifier", lint_on.stdout)
+            self.assertIn("pattern:prose-filler-idiom", lint_on.stdout)
+            self.assertIn("pattern:commentary-tag", lint_on.stdout)
+            self.assertNotIn("L1 ", lint_on.stdout)
+
+            # 古风/武侠书在 .novel-kit.yaml 中关闭 modern_register_check 后，不再触发这四类规则
+            cfg_path = book_dir / ".novel-kit.yaml"
+            cfg_path.write_text(
+                cfg_path.read_text(encoding="utf-8").replace(
+                    "modern_register_check: true", "modern_register_check: false"
+                ),
+                encoding="utf-8",
+            )
+            lint_off = run_script("lint_prose.py", str(book_dir), "ch001")
+            self.assertEqual(lint_off.returncode, 0, lint_off.stderr)
+            self.assertIn("规则命中 0 处", lint_off.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -47,6 +47,14 @@ OPTIONAL_TRANSLATIONESE_PATTERN = (
     r"(?:熟门熟路|熟悉|亲密|默契)的?程度",
 )
 
+# 现代日常/都市/校园题材的隐性 AI 散文腔与语域漂移规则（古风/武侠可在 .novel-kit.yaml 设 modern_register_check: false）
+MODERN_REGISTER_PATTERNS: list[tuple[str, str]] = [
+    ("literary-bian", r"(?:便自然|便像|便卡|便飘|便停|便松|便收|便落|便泛|便觉|便知|便顺)"),
+    ("pseudo-quantifier", r"(?:慢|冷|沉|暗|淡|轻|紧|松|低|缓|软|硬|重)了[一二三几半]分"),
+    ("prose-filler-idiom", r"(?:不紧不慢|不疾不徐|不慌不忙|若有似无|不动声色|自然而然)"),
+    ("commentary-tag", r"(?:接|答|说|笑|回|问)得很(?:顺口|自然|干脆|克制|随意|平静|松弛|从容)"),
+]
+
 # 跨题材通用的默认双字叠词阈值（避免用单字“轻/微”误伤武侠“轻功/微臣”；单书可在 .novel-kit.yaml 覆盖）
 DEFAULT_DENSITY_LIMITS: dict[str, float] = {
     "轻轻": 3.0,
@@ -251,6 +259,8 @@ def main() -> int:
     patterns = list(CORE_STRUCTURAL_PATTERNS)
     if lint_cfg.get("enable_translationese_degree", True):
         patterns.append(OPTIONAL_TRANSLATIONESE_PATTERN)
+    if lint_cfg.get("modern_register_check", True):
+        patterns.extend(MODERN_REGISTER_PATTERNS)
 
     text = draft_path.read_text(encoding="utf-8")
     lines = text.splitlines()

@@ -7,10 +7,10 @@
 ## [Unreleased]
 
 ### Added
--
+- **`scripts/lint_prose.py` 新增可配置的现代语域与隐性 AI 腔检测（`modern_register_check`）**：默认开启（古风/武侠可在 `.novel-kit.yaml` 设为 `false`），确定性拦截现代日常文中的半文言连词「便」（`literary-bian`，不误杀便当/便签/方便/即便）、伪精确量化后缀「了一分/几分」（`pseudo-quantifier`）、高频散文四字填充词（`prose-filler-idiom`，如“不紧不慢/若有似无”）及对话后考评式旁白标签（`commentary-tag`，如“接得很顺口”）。
 
 ### Changed
--
+- **`skills/chapter-polish/SKILL.md` 与 `skills/chapter-draft/SKILL.md` 补充隐性散文腔与旁白考评反面样例**：显式纳入半文言「便」、伪量化「了一分」、对话考评旁白与说明书式长定语专项核查，破除大模型同源审美盲区。
 
 ### Fixed
 -
