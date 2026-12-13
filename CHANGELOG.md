@@ -11,6 +11,7 @@
 
 ### Changed
 - **`skills/chapter-polish/SKILL.md` 与 `skills/chapter-draft/SKILL.md` 补充隐性散文腔与旁白考评反面样例**：显式纳入半文言「便」、伪量化「了一分」、对话考评旁白与说明书式长定语专项核查，破除大模型同源审美盲区。
+- **`skills/chapter-draft/SKILL.md` 与 `skills/chapter-polish/SKILL.md` 新增反“细纲心理直译”约束**：禁止把细纲中的“没察觉/不以为意”写成强行替角色辩白的心理总结，改用收束视角特写与转向下一动作的留白表达。
 
 ### Fixed
 -
