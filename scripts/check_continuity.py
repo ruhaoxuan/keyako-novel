@@ -19,6 +19,7 @@ from _lib import (  # noqa: E402
     VALID_FORESHADOW_STATUSES,
     VALID_REVIEW_STATUSES,
     chapter_num,
+    foreshadowing_last_touch_num,
     iter_configured_craft_skills,
     load_book_config,
     load_characters_meta,
@@ -198,13 +199,18 @@ def main() -> int:
                 f"{cur_name}: 已进入写作/定稿阶段，但前序章节 {prev_name} 当前状态仍为 '{prev_status or '未设置'}'（建议先补做 state-sync）"
             )
 
-    # 4. 检查伏笔生命周期逻辑
+    # 4. 检查伏笔生命周期逻辑（含候选态、逾期与长期沉寂提醒）
+    fs_cfg = book_cfg.get("foreshadowing", {}) if isinstance(book_cfg.get("foreshadowing"), dict) else {}
+    dormant_threshold = int(fs_cfg.get("dormant_chapters", 15) or 0)
+
     for fid, info in foreshadows.items():
         status = str(info.get("status", "")).strip().lower()
         planted_raw = str(info.get("planted_ch", "")).strip()
+        last_touch_raw = str(info.get("last_touched_ch", "")).strip()
         target_raw = str(info.get("target_ch", "")).strip()
         resolved_raw = str(info.get("resolved_ch", "")).strip()
         planted = chapter_num(planted_raw)
+        last_touch_explicit = chapter_num(last_touch_raw)
         target = chapter_num(target_raw)
         resolved = chapter_num(resolved_raw)
 
@@ -214,6 +220,11 @@ def main() -> int:
                 f"（允许值：{', '.join(sorted(VALID_FORESHADOW_STATUSES))}）"
             )
             continue
+
+        if planted and last_touch_explicit and last_touch_explicit < planted:
+            warnings.append(
+                f"伏笔 {fid}: last_touched_ch({last_touch_raw}) 早于埋设章 planted_ch({planted_raw})"
+            )
 
         if status == "resolved":
             if not resolved:
@@ -228,12 +239,22 @@ def main() -> int:
                     f"伏笔 {fid}（{info.get('title', '')}）已逾期：计划 {target_raw} 回收，"
                     f"当前正文已推进至 ch{latest_written_ch:03d}"
                 )
+            elif dormant_threshold > 0 and latest_written_ch > 0:
+                last_touch = foreshadowing_last_touch_num(info)
+                if last_touch > 0 and (latest_written_ch - last_touch) >= dormant_threshold:
+                    warnings.append(
+                        f"伏笔 {fid}（{info.get('title', '')}）长期沉寂：最近触碰于 ch{last_touch:03d}，"
+                        f"已连续 {latest_written_ch - last_touch} 章未推进（阈值 ≥ {dormant_threshold} 章）"
+                    )
         elif status == "unplanted":
             if planted and latest_synced_ch >= planted:
                 warnings.append(
                     f"伏笔 {fid}（{info.get('title', '')}）计划于 {planted_raw} 埋设，"
                     f"但 ch{latest_synced_ch:03d} 已完成同步而状态仍为 unplanted（可能漏埋或忘改状态）"
                 )
+        elif status == "candidate":
+            # 候选线索无需填写 target_ch，仅做基础合法性放行
+            pass
 
     # 5. 输出报告
     print(f"连续性检查完成：{book_dir.name}（共扫描 {len(chapter_dirs)} 章、{len(chars)} 张角色卡、{len(foreshadows)} 条伏笔）")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""按确定性规则组装指定章节的上下文（支持 draft/polish 防剧透物理隔离模式，以及 beat 写前策划预检模式）。"""
+"""按确定性规则组装指定章节的上下文（支持 draft/polish 防剧透物理隔离模式，以及 beat/sync 策划与同步模式）。"""
 
 from __future__ import annotations
 
@@ -16,14 +16,17 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from _lib import (  # noqa: E402
     chapter_num,
+    foreshadowing_last_touch_num,
     load_book_config,
     load_characters_meta,
     normalize_str_list,
+    parse_character_timeline_entries,
     parse_foreshadowing,
     parse_frontmatter,
     resolve_craft_skill_path,
     resolve_stage_craft_skills,
     strip_hidden_sections,
+    strip_markdown_for_count,
 )
 
 
@@ -61,8 +64,9 @@ def filter_character_state(
     pov_ids: list[str],
     chars_meta: dict[str, dict[str, Any]],
     cur_n: int,
+    include_current: bool = False,
 ) -> str:
-    """按本章 cast 精准过滤 character-state.md，并对非 POV 角色标注防读心边界。"""
+    """按本章 cast 与章节水位精准过滤 character-state.md（支持历史分章轨迹自动回溯、动态关系过滤与非 POV 防读心）。"""
     token_to_cid: dict[str, str] = {}
     for cid in cast_ids:
         token_to_cid[cid] = cid
@@ -70,33 +74,82 @@ def filter_character_state(
         if cname:
             token_to_cid[cname] = cid
 
+    cast_set = set(cast_ids)
     pov_set = set(pov_ids)
     lines = state_text.splitlines()
+
+    # 解析可选的分章轨迹与动态关系演进，并按章节水位线与 cast 精准过滤
+    state_events, rel_events = parse_character_timeline_entries(state_text)
+
+    def _within_watermark(ev_n: int) -> bool:
+        if cur_n <= 0 or ev_n <= 0:
+            return True
+        return ev_n <= cur_n if include_current else ev_n < cur_n
+
+    filtered_state_events = [
+        ev for ev in state_events
+        if ev["char_id"] in cast_set and _within_watermark(ev["chapter_num"])
+    ]
+    filtered_rel_events = [
+        ev for ev in rel_events
+        if ev["char_a"] in cast_set and ev["char_b"] in cast_set and _within_watermark(ev["chapter_num"])
+    ]
+
+    # 检测时间水位：若最新已同步章节 >= 当前章，识别为旧章返工/历史审稿
+    synced_ch_label = ""
+    synced_n = 0
+    for line in lines:
+        m_sync = re.search(r"最新已同步章节\*{0,2}\s*[:：]\s*(ch\d+)", line, re.I)
+        if m_sync:
+            synced_ch_label = m_sync.group(1)
+            synced_n = chapter_num(synced_ch_label)
+            break
+
+    is_historical_rewrite = cur_n > 0 and synced_n >= cur_n and not include_current
+    use_history_fallback = is_historical_rewrite and bool(filtered_state_events)
+
+    watermark_banner = ""
+    if use_history_fallback:
+        watermark_banner = (
+            f"> 🕰️ **历史水位自动回溯**：`character-state.md` 最新快照已同步至 `{synced_ch_label}`（不早于本章 `ch{cur_n:03d}`），"
+            "已自动屏蔽未来实时快照，改用下方截至本章前的分章状态轨迹与关系记录，防止时间穿越。"
+        )
+    elif cur_n > 0 and synced_n >= cur_n and not include_current:
+        watermark_banner = (
+            f"> ⚠️ **时间水位提醒**：`character-state.md` 当前记录到 `{synced_ch_label}`，"
+            f"已不早于本章 `ch{cur_n:03d}`。若正在返工重写旧章，请以本章细纲与前章末尾为准，勿混入后续章节变化。"
+        )
+
     result: list[str] = []
     in_state_section = False
+    in_timeline_section = False
     keeping_entry = True
     current_entry_cid: str | None = None
     kept_entries = 0
 
-    # 检测时间水位：若最新已同步章节 >= 当前章，提醒作者避免时间穿越
-    watermark_warn = ""
-    for line in lines:
-        m_sync = re.search(r"最新已同步章节\*{0,2}\s*[:：]\s*(ch\d+)", line, re.I)
-        if m_sync:
-            synced_n = chapter_num(m_sync.group(1))
-            if cur_n > 0 and synced_n >= cur_n:
-                watermark_warn = (
-                    f"> ⚠️ **时间水位提醒**：`character-state.md` 当前记录到 `{m_sync.group(1)}`，"
-                    f"已不早于本章 `ch{cur_n:03d}`。若正在返工重写旧章，请以本章细纲与前章末尾为准，勿混入后续章节变化。"
-                )
-            break
-
     for line in lines:
         if re.match(r"^##\s+", line):
+            in_timeline_section = (
+                "分章轨迹" in line
+                or "状态轨迹" in line
+                or "State History" in line
+                or "动态关系" in line
+                or "关系演进" in line
+                or "Relationships" in line
+            )
+            if in_timeline_section:
+                in_state_section = False
+                continue
             in_state_section = "角色实时状态" in line or "Character State" in line
             keeping_entry = True
             current_entry_cid = None
-            result.append(line)
+            if not (in_state_section and use_history_fallback):
+                result.append(line)
+            continue
+
+        if in_timeline_section:
+            continue
+        if in_state_section and use_history_fallback:
             continue
 
         is_entry_start = in_state_section and (
@@ -132,12 +185,26 @@ def filter_character_state(
                 continue
             result.append(line)
 
-    if in_state_section and kept_entries == 0:
+    if in_state_section and not use_history_fallback and kept_entries == 0:
         result.append("- （本章 cast 暂无对应的动态快照记录）")
 
+    if filtered_state_events:
+        result.append("")
+        result.append("## 角色状态分章轨迹（已按章节水位线与 cast 过滤）")
+        for ev in filtered_state_events:
+            cid = ev["char_id"]
+            tag = " *(非 POV：仅作外在状态参考)*" if (pov_set and cid not in pov_set) else ""
+            result.append(f"- **{ev['chapter']} | {cid}**：{ev['detail']}{tag}")
+
+    if filtered_rel_events:
+        result.append("")
+        result.append("## 动态关系演进（已按章节水位线与 cast 内部关系过滤）")
+        for ev in filtered_rel_events:
+            result.append(f"- **{ev['chapter']} | {ev['char_a']} <-> {ev['char_b']}**：{ev['detail']}")
+
     body = "\n".join(result).strip()
-    if watermark_warn:
-        return watermark_warn + "\n\n" + body
+    if watermark_banner:
+        return watermark_banner + "\n\n" + body
     return body
 
 
@@ -403,12 +470,28 @@ def _priority_rank(val: str) -> int:
     return {"high": 0, "medium": 1, "low": 2}.get(str(val or "").strip().lower(), 3)
 
 
+TENSE_RELATIONSHIP_KEYWORDS = (
+    "决裂",
+    "敌对",
+    "冷战",
+    "仇恨",
+    "撕破脸",
+    "对立",
+    "反目",
+    "死敌",
+    "戒备",
+    "疏离",
+)
+
+
 def build_beat_preflight(
     book_dir: Path,
     ch_name: str,
     cur_n: int,
+    book_cfg: dict[str, Any],
     chars_meta: dict[str, dict[str, Any]],
     foreshadows: dict[str, dict[str, Any]],
+    char_state_text: str,
     existing_beat_meta: dict[str, Any] | None,
 ) -> tuple[str, list[str]]:
     """生成 --mode beat 写前一致性预检简报与按优先级排序的重点伏笔 ID 列表。"""
@@ -452,15 +535,16 @@ def build_beat_preflight(
                     warns.append(f"前序章节 `{prev_dir.name}` 存在未确认的 `review.md`（`pending_confirmation`）。")
 
     # 2. 已有 beat.md 草案的快速元数据预检
+    draft_cast_ids: list[str] = []
     draft_f_ids: list[str] = []
     if existing_beat_meta:
-        cast_ids = normalize_str_list(existing_beat_meta.get("cast"))
+        draft_cast_ids = normalize_str_list(existing_beat_meta.get("cast"))
         pov_ids = normalize_str_list(existing_beat_meta.get("pov"))
         draft_f_ids = normalize_str_list(existing_beat_meta.get("foreshadowing_touch"))
         for pid in pov_ids:
-            if pid not in cast_ids:
+            if pid not in draft_cast_ids:
                 warns.append(f"当前 `{ch_name}/beat.md` 草案的视角角色 `pov={pid}` 未列入 `cast`。")
-        for cid in cast_ids:
+        for cid in draft_cast_ids:
             if cid not in chars_meta:
                 warns.append(f"当前 `{ch_name}/beat.md` 草案的 `cast` 引用了缺失角色卡 `{cid}`。")
                 continue
@@ -488,17 +572,48 @@ def build_beat_preflight(
     else:
         lines.append(f"- **角色卡概况**：共加载 {len(chars_meta)} 张角色卡，目前无 `dead`/`missing` 警戒角色。")
 
-    # 4. 伏笔优先级调度（漏埋 -> 逾期 -> 本章到期 -> 3 章内临近 -> 其他活跃）
+    # 3.5 动态关系演进现状与张力/冲突预检
+    _, rel_events = parse_character_timeline_entries(char_state_text)
+    latest_rels: dict[tuple[str, str], dict[str, Any]] = {}
+    for ev in rel_events:
+        if cur_n <= 0 or ev["chapter_num"] < cur_n:
+            prev = latest_rels.get(ev["pair"])
+            if prev is None or ev["chapter_num"] >= prev["chapter_num"]:
+                latest_rels[ev["pair"]] = ev
+
+    if latest_rels:
+        draft_cast_set = set(draft_cast_ids)
+        rel_summary_lines: list[str] = []
+        for pair, ev in sorted(latest_rels.items()):
+            a_id, b_id = ev["char_a"], ev["char_b"]
+            in_draft_cast = bool(draft_cast_set) and a_id in draft_cast_set and b_id in draft_cast_set
+            detail = ev["detail"]
+            rel_summary_lines.append(f"  - `{a_id} <-> {b_id}`（截至 {ev['chapter']}）：{detail}")
+            if any(kw in detail for kw in TENSE_RELATIONSHIP_KEYWORDS):
+                if not draft_cast_set or in_draft_cast:
+                    warns.append(
+                        f"关系张力提醒：`{a_id} <-> {b_id}` 截至 `{ev['chapter']}` 仍处于「{detail}」，"
+                        "若本章安排缓和或亲密合作请写足情绪铺垫，避免关系跳变。"
+                    )
+        lines.append("- **关键动态关系现状（截至本章前）**：\n" + "\n".join(rel_summary_lines))
+
+    # 4. 伏笔优先级调度（漏埋 -> 逾期 -> 本章到期 -> 长期沉寂 -> 3 章内临近 -> 其他活跃 -> 候选线索）
+    fs_cfg = book_cfg.get("foreshadowing", {}) if isinstance(book_cfg.get("foreshadowing"), dict) else {}
+    dormant_threshold = int(fs_cfg.get("dormant_chapters", 15) or 0)
+
     unplanted_due: list[dict[str, Any]] = []
     overdue: list[dict[str, Any]] = []
     due_now: list[dict[str, Any]] = []
+    dormant: list[dict[str, Any]] = []
     upcoming: list[dict[str, Any]] = []
     other_active: list[dict[str, Any]] = []
+    candidates: list[dict[str, Any]] = []
 
     for info in foreshadows.values():
         st = str(info.get("status", "")).strip().lower()
         planted = chapter_num(info.get("planted_ch", ""))
         target = chapter_num(info.get("target_ch", ""))
+        last_touch = foreshadowing_last_touch_num(info)
         if st == "unplanted" and 0 < planted <= cur_n:
             unplanted_due.append(info)
         elif st == "active":
@@ -506,18 +621,22 @@ def build_beat_preflight(
                 overdue.append(info)
             elif target == cur_n > 0:
                 due_now.append(info)
+            elif dormant_threshold > 0 and cur_n > 0 and last_touch > 0 and (cur_n - last_touch) >= dormant_threshold:
+                dormant.append(info)
             elif cur_n > 0 and cur_n < target <= cur_n + 3:
                 upcoming.append(info)
             else:
                 other_active.append(info)
+        elif st == "candidate":
+            candidates.append(info)
 
     def sort_key(item: dict[str, Any]) -> tuple[int, int, str]:
         return (_priority_rank(str(item.get("priority", ""))), chapter_num(item.get("target_ch", "")), str(item.get("id", "")))
 
-    for bucket in (unplanted_due, overdue, due_now, upcoming, other_active):
+    for bucket in (unplanted_due, overdue, due_now, dormant, upcoming, other_active, candidates):
         bucket.sort(key=sort_key)
 
-    def fmt_bucket(label: str, bucket: list[dict[str, Any]]) -> None:
+    def fmt_bucket(label: str, bucket: list[dict[str, Any]], show_last_touch: bool = False) -> None:
         if not bucket:
             return
         lines.append(f"- **{label}**：")
@@ -525,15 +644,22 @@ def build_beat_preflight(
             pri = str(it.get("priority") or "-")
             pch = str(it.get("planted_ch") or "-")
             tch = str(it.get("target_ch") or "-")
-            lines.append(f"  - `{it['id']}` | {it['title']}（priority={pri}, planted={pch}, target={tch}）")
+            extra = ""
+            if show_last_touch:
+                lt = foreshadowing_last_touch_num(it)
+                if lt > 0 and cur_n > lt:
+                    extra = f", last_touched=ch{lt:03d}, 沉寂 {cur_n - lt} 章"
+            lines.append(f"  - `{it['id']}` | {it['title']}（priority={pri}, planted={pch}, target={tch}{extra}）")
 
     fmt_bucket("漏埋提醒（unplanted 且已到埋设章）", unplanted_due)
     fmt_bucket("已逾期伏笔（active 且已过 target_ch）", overdue)
     fmt_bucket("本章到期伏笔", due_now)
+    fmt_bucket(f"长期沉寂伏笔（连续 ≥ {dormant_threshold} 章未推进）", dormant, show_last_touch=True)
     fmt_bucket("近期临近伏笔（3 章内到期）", upcoming)
     fmt_bucket("其他活跃伏笔（可择机推进）", other_active)
-    if not (unplanted_due or overdue or due_now or upcoming or other_active):
-        lines.append("- **伏笔调度**：当前无待埋设或活跃伏笔。")
+    fmt_bucket("候选线索（candidate，可择机转正 active 或废弃）", candidates)
+    if not (unplanted_due or overdue or due_now or dormant or upcoming or other_active or candidates):
+        lines.append("- **伏笔调度**：当前无待埋设、活跃或候选伏笔。")
 
     if warns:
         warn_block = "\n".join(f"- ⚠️ {w}" for w in warns)
@@ -542,7 +668,7 @@ def build_beat_preflight(
         body = "### 预检结论\n- ✅ 未发现前置阻塞问题。\n\n### 状态与伏笔调度\n" + "\n".join(lines)
 
     focus_ids: list[str] = []
-    for bucket in (unplanted_due, overdue, due_now, upcoming):
+    for bucket in (unplanted_due, overdue, due_now, dormant, upcoming):
         focus_ids.extend(str(it["id"]) for it in bucket)
     focus_ids.extend(fid for fid in draft_f_ids if fid in foreshadows)
     focus_ids = list(dict.fromkeys(focus_ids))
@@ -555,6 +681,7 @@ def build_beat_context(book_dir: Path, args: argparse.Namespace) -> str:
     cur_n = chapter_num(args.chapter)
     chars_meta = load_characters_meta(book_dir)
     foreshadows = parse_foreshadowing(book_dir / "tracking" / "foreshadowing.md")
+    char_state = read_if_exists(book_dir / "tracking" / "character-state.md")
 
     beat_path = book_dir / "manuscript" / "chapters" / args.chapter / "beat.md"
     existing_beat_meta: dict[str, Any] | None = None
@@ -567,8 +694,10 @@ def build_beat_context(book_dir: Path, args: argparse.Namespace) -> str:
         book_dir=book_dir,
         ch_name=args.chapter,
         cur_n=cur_n,
+        book_cfg=book_cfg,
         chars_meta=chars_meta,
         foreshadows=foreshadows,
+        char_state_text=char_state,
         existing_beat_meta=existing_beat_meta,
     )
 
@@ -630,9 +759,8 @@ def build_beat_context(book_dir: Path, args: argparse.Namespace) -> str:
         sections.append("## [5] 滚动摘要（截至本章前）\n" + filter_rolling_summary(summary, cur_n))
 
     # 5. 角色当前动态快照（策划需要全局视角）
-    char_state = read_if_exists(book_dir / "tracking" / "character-state.md")
     if char_state:
-        sections.append("## [6] 角色当前动态快照（全量）\n" + char_state)
+        sections.append("## [6] 角色当前动态快照与演进轨迹（全量）\n" + char_state)
 
     # 6. 重点关注伏笔完整详情（含 author_truth）
     if focus_f_ids:
@@ -668,15 +796,158 @@ def build_beat_context(book_dir: Path, args: argparse.Namespace) -> str:
     return "\n\n".join(sections) + "\n"
 
 
+def _count_recent_summary_items(summary_text: str) -> int:
+    """统计 rolling-summary.md 中‘近期逐章摘要’区域的条目数，提示是否需要触发 8 章滑动窗口折叠。"""
+    in_recent = False
+    count = 0
+    for line in summary_text.splitlines():
+        if re.match(r"^##\s+", line):
+            in_recent = "近期逐章摘要" in line or "Recent" in line
+            continue
+        if in_recent and re.match(r"^\s*-\s+(?:\*\*)?ch\d+(?:\*\*)?\s*[:：]", line, re.I):
+            count += 1
+    return count
+
+
+def build_sync_context(book_dir: Path, args: argparse.Namespace) -> tuple[str, int]:
+    """组装 --mode sync 章后状态提取上下文（含定稿正文、细纲与全部台账基线，严禁用于写稿/润色）。"""
+    ch_dir = book_dir / "manuscript" / "chapters" / args.chapter
+    draft_path = ch_dir / "draft.md"
+    if not draft_path.exists():
+        print(f"错误：sync 模式需要本章定稿正文 -> {draft_path}", file=sys.stderr)
+        return "", 1
+
+    cur_n = chapter_num(args.chapter)
+    chars_meta = load_characters_meta(book_dir)
+    foreshadows = parse_foreshadowing(book_dir / "tracking" / "foreshadowing.md")
+
+    draft_raw = draft_path.read_text(encoding="utf-8").strip()
+    net_chars = len(strip_markdown_for_count(draft_raw))
+
+    beat_path = ch_dir / "beat.md"
+    beat_raw = beat_path.read_text(encoding="utf-8").strip() if beat_path.exists() else ""
+    beat_meta, _ = parse_frontmatter(beat_raw) if beat_raw else ({}, "")
+    beat_status = str(beat_meta.get("status", "")).strip()
+    cast_ids = normalize_str_list(beat_meta.get("cast"))
+    f_ids = normalize_str_list(beat_meta.get("foreshadowing_touch"))
+
+    warns: list[str] = []
+    infos: list[str] = [
+        f"- **本章定稿净字数**：`{net_chars:,}` 字；`beat.md` 当前状态：`{beat_status or '未设置'}`。",
+        f"- **声明出场角色（`cast`）**：`{', '.join(cast_ids) or '无'}`；**声明触碰伏笔**：`{', '.join(f_ids) or '无'}`。",
+    ]
+
+    if not beat_path.exists():
+        warns.append(f"缺少 `{args.chapter}/beat.md`，无法对照细纲元数据核验。")
+    elif beat_status == "synced":
+        warns.append(
+            f"`{args.chapter}/beat.md` 状态已是 `synced`；若本次属于推翻重写已同步旧章，请优先走 `revision-rollback` 审计影响面。"
+        )
+    elif beat_status == "beat_draft":
+        warns.append(f"`{args.chapter}/beat.md` 状态仍为 `beat_draft`（未批先写），请核对细纲状态。")
+
+    review_path = ch_dir / "review.md"
+    if review_path.exists():
+        rmeta, _ = parse_frontmatter(review_path.read_text(encoding="utf-8"))
+        rstatus = str(rmeta.get("status", "")).strip()
+        if rstatus == "pending_confirmation":
+            warns.append(f"`{args.chapter}/review.md` 仍处于 `pending_confirmation`，请确认是否还有未应用的审稿修改。")
+        else:
+            infos.append(f"- **审稿快照状态**：`review.md` 状态为 `{rstatus or '未设置'}`。")
+
+    if cur_n > 1:
+        chapters_root = book_dir / "manuscript" / "chapters"
+        prev_dirs = sorted(
+            [d for d in chapters_root.iterdir() if d.is_dir() and re.match(r"^ch\d+$", d.name) and 0 < chapter_num(d.name) < cur_n],
+            key=lambda p: chapter_num(p.name),
+        )
+        if prev_dirs:
+            prev_beat = prev_dirs[-1] / "beat.md"
+            if prev_beat.exists():
+                pmeta, _ = parse_frontmatter(prev_beat.read_text(encoding="utf-8"))
+                pstatus = str(pmeta.get("status", "")).strip()
+                if pstatus != "synced":
+                    warns.append(f"前序章节 `{prev_dirs[-1].name}` 尚未 `synced`（当前 `{pstatus or '未设置'}`），建议按章节顺序同步。")
+
+    for cid in cast_ids:
+        if cid not in chars_meta:
+            warns.append(f"`cast` 中引用了尚未建卡的角色 `{cid}`，请在提案 C 块给出新建角色卡草案。")
+    for fid in f_ids:
+        if fid not in foreshadows:
+            warns.append(f"`foreshadowing_touch` 引用了未登记伏笔 `{fid}`，请在提案 B 块核对或新增条目。")
+
+    summary_raw = read_if_exists(book_dir / "tracking" / "rolling-summary.md")
+    recent_summary_count = _count_recent_summary_items(summary_raw) if summary_raw else 0
+    if recent_summary_count >= 8:
+        warns.append(
+            f"`rolling-summary.md` 的「近期逐章摘要」已有 {recent_summary_count} 条（≥ 8 章），"
+            "本次提案 D 块必须将最旧章节折叠并入「分卷/阶段定稿摘要」以维持滑动窗口。"
+        )
+    else:
+        infos.append(f"- **滚动摘要窗口**：近期逐章摘要当前 {recent_summary_count} / 8 条。")
+
+    preflight_parts: list[str] = []
+    if warns:
+        preflight_parts.append("### 同步前预警\n" + "\n".join(f"- ⚠️ {w}" for w in warns))
+    else:
+        preflight_parts.append("### 同步前结论\n- ✅ 未发现前置阻塞问题。")
+    preflight_parts.append("### 本章基线概览\n" + "\n".join(infos))
+
+    sections: list[str] = [
+        f"# 章后同步上下文包（{book_dir.name} / {args.chapter} · mode=sync）",
+        (
+            "> ⚠️ **章后同步上下文（含 `author-truth.md`）**：仅限 `state-sync` 提取《状态变更提案》使用！\n"
+            "> **严禁**用于 `chapter-draft` / `chapter-polish`；遵循「作者事实 vs. 派生投影」铁律——"
+            "先输出只读 6 块提案，不得静默覆盖作者已手改的事实，冲突项必须显式标出由作者拍板。"
+        ),
+        "## [0] 同步前预检（Sync Preflight）\n" + "\n\n".join(preflight_parts),
+    ]
+
+    if beat_raw:
+        sections.append(f"## [1] 本章细纲（{args.chapter}/beat.md）\n" + beat_raw)
+    sections.append(f"## [2] 本章定稿正文（{args.chapter}/draft.md）\n" + draft_raw)
+
+    author_truth = read_if_exists(book_dir / "tracking" / "author-truth.md")
+    if author_truth:
+        sections.append("## [3] 幕后真相账本（tracking/author-truth.md · 核对揭示状态）\n" + author_truth)
+
+    reader_known = read_if_exists(book_dir / "tracking" / "reader-known.md")
+    if reader_known:
+        sections.append("## [4] 读者已知基线（tracking/reader-known.md）\n" + reader_known)
+
+    foreshadow_raw = read_if_exists(book_dir / "tracking" / "foreshadowing.md")
+    if foreshadow_raw:
+        sections.append("## [5] 伏笔台账基线（tracking/foreshadowing.md · 触碰活跃伏笔务必同步 last_touched_ch）\n" + foreshadow_raw)
+
+    char_state = read_if_exists(book_dir / "tracking" / "character-state.md")
+    if char_state:
+        sections.append("## [6] 角色动态快照与轨迹基线（tracking/character-state.md）\n" + char_state)
+
+    if summary_raw:
+        sections.append("## [7] 三层滚动摘要基线（tracking/rolling-summary.md）\n" + summary_raw)
+
+    static_refs: list[str] = []
+    char_index = read_if_exists(book_dir / "bible" / "characters" / "_index.md")
+    if char_index:
+        static_refs.append("### 角色索引（bible/characters/_index.md）\n" + char_index)
+    glossary = read_if_exists(book_dir / "bible" / "glossary.md")
+    if glossary:
+        static_refs.append("### 专有名词表（bible/glossary.md）\n" + glossary)
+    if static_refs:
+        sections.append("## [8] 静态设定索引（用于 E 块词条锚定与新角色核对）\n" + "\n\n".join(static_refs))
+
+    return "\n\n".join(sections) + "\n", 0
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="组装指定章节的上下文（draft/polish 防剧透隔离；beat 策划预检）")
+    parser = argparse.ArgumentParser(description="组装指定章节的上下文（draft/polish 防剧透隔离；beat/sync 策划与同步）")
     parser.add_argument("book_dir", help="书稿目录路径（如 examples/demo-book 或 workspace/my-book）")
     parser.add_argument("chapter", help="章节目录名（如 ch002）")
     parser.add_argument(
         "--mode",
-        choices=("draft", "polish", "beat"),
+        choices=("draft", "polish", "beat", "sync"),
         default="draft",
-        help="上下文模式：draft（默认，防剧透写稿）、polish（防剧透双轨审稿润色）、beat（策划与写前预检，含真相）",
+        help="上下文模式：draft（默认，防剧透写稿）、polish（防剧透双轨审稿）、beat（策划预检，含真相）、sync（章后同步，含真相）",
     )
     parser.add_argument("--tail-chars", type=int, default=2000, help="每章前情衔接与本章已写末尾截取字数")
     parser.add_argument("--scene", type=int, default=0, help="可选：长章分段写作时标明当前要写的场景编号（如 3）")
@@ -695,6 +966,16 @@ def main() -> int:
         if args.out:
             Path(args.out).write_text(output, encoding="utf-8")
             print(f"已输出策划上下文至：{args.out}")
+        else:
+            print(output)
+        return 0
+    if args.mode == "sync":
+        output, code = build_sync_context(book_dir, args)
+        if code != 0:
+            return code
+        if args.out:
+            Path(args.out).write_text(output, encoding="utf-8")
+            print(f"已输出同步上下文至：{args.out}")
         else:
             print(output)
         return 0
@@ -787,7 +1068,14 @@ def main() -> int:
 
     char_state = read_if_exists(book_dir / "tracking" / "character-state.md")
     if char_state:
-        filtered_state = filter_character_state(char_state, cast_ids, pov_ids, chars_meta, cur_n)
+        filtered_state = filter_character_state(
+            char_state,
+            cast_ids,
+            pov_ids,
+            chars_meta,
+            cur_n,
+            include_current=include_current_known,
+        )
         sections.append("## [6] 角色当前动态快照（仅含本章 cast）\n" + filtered_state)
 
     # 4. 本章出场角色卡（仅加载 cast，并剥离任意层级隐藏小节）

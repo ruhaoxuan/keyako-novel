@@ -18,7 +18,7 @@ description: 正文写作。当某章的 beat.md 已批准（status: beat_approv
   - `manuscript/outline.md` 中本章之后的任何内容
   - 角色卡中的隐藏设定/秘密小节
   - 未在 `cast` 中列出的角色卡
-  - **严禁调用 `pack_context.py --mode beat`**（该模式含幕后真相，仅限 `chapter-beat` 使用）
+  - **严禁调用 `pack_context.py --mode beat` 或 `--mode sync`**（这两种模式含幕后真相，仅限策划与章后同步使用）
 - **允许写入**：仅写入 `manuscript/chapters/<chXXX>/draft.md`，并在写稿过程中将本章 `beat.md` 状态更新为 `status: drafting`（配 `drafted_scenes: N`），整章完成后更新为 `status: drafted`。
 
 ## 交互流程

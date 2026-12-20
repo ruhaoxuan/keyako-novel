@@ -19,6 +19,7 @@ from _lib import (  # noqa: E402
     load_characters_meta,
     normalize_str_list,
     parse_frontmatter,
+    strip_markdown_for_count,
 )
 
 DEFAULT_CLICHES = [
@@ -100,16 +101,6 @@ def load_custom_blacklist(constitution_path: Path) -> list[str]:
                 if word:
                     words.append(word)
     return words
-
-
-def strip_markdown_for_count(text: str) -> str:
-    """剥离 YAML Frontmatter、Markdown 标题符与空白，统计纯正文净字数。"""
-    _, body = parse_frontmatter(text)
-    cleaned_lines = [
-        ln for ln in body.splitlines()
-        if not re.match(r"^\s*#{1,6}\s+", ln) and not re.match(r"^\s*(?:---|\*\*\*)\s*$", ln)
-    ]
-    return re.sub(r"\s+", "", "\n".join(cleaned_lines))
 
 
 def detect_same_paragraph_leads(lines: list[str], max_run: int) -> list[str]:

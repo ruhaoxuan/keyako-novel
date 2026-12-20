@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -375,6 +376,109 @@ word_target: 2000
             self.assertNotIn("真相B", pout)
             self.assertNotIn("隐藏自查", pout)
 
+    def test_character_history_watermark_and_relationship_preflight(self) -> None:
+        state = """## 当前时间点
+- **最新已同步章节**：ch005
+
+## 角色实时状态
+- **鹰原秋人（akito）**
+  - **位置**：市立医院病房
+  - **外在可见状态**：右臂骨折打着石膏
+- **白石栞（shiori）**
+  - **位置**：车站
+  - **外在可见状态**：拖着行李箱
+
+## 角色状态分章轨迹（可选 · 供历史水位回溯）
+- **ch001 | akito**：位置=高二A班；状态=正常，初次发现旧信封
+- **ch002 | akito**：位置=图书室；状态=轻微擦伤
+- **ch004 | akito**：位置=码头；状态=右臂骨折
+- **ch001 | shiori**：位置=图书室；状态=神情平静
+- **ch001 | shio**：位置=海外；状态=未登场
+
+## 动态关系演进（可选 · 供写前 Preflight 冲突预警）
+- **ch001 | akito <-> shiori**：关系=试探拉近（共用旧伞）
+- **ch003 | akito <-> shiori**：关系=彻底决裂（因隐瞒旧信爆发争吵）
+- **ch004 | akito <-> shio**：关系=久别重逢（转学归来）
+"""
+        chars_meta = {
+            "akito": {"id": "akito", "name": "鹰原秋人", "status": "alive"},
+            "shiori": {"id": "shiori", "name": "白石栞", "status": "alive"},
+            "shio": {"id": "shio", "name": "神宫寺汐", "status": "alive"},
+        }
+        # 返工重写 ch002 时，应自动启用历史水位回溯，屏蔽 ch005 未来实时快照（医院/骨折）与 ch003 决裂
+        rewritten = pack_context.filter_character_state(
+            state,
+            cast_ids=["akito", "shiori"],
+            pov_ids=["akito"],
+            chars_meta=chars_meta,
+            cur_n=2,
+            include_current=False,
+        )
+        self.assertIn("历史水位自动回溯", rewritten)
+        self.assertNotIn("右臂骨折", rewritten)
+        self.assertNotIn("市立医院病房", rewritten)
+        self.assertIn("初次发现旧信封", rewritten)
+        self.assertNotIn("轻微擦伤", rewritten)
+        self.assertNotIn("| shio**", rewritten)
+        self.assertNotIn("未登场", rewritten)
+        self.assertNotIn("久别重逢", rewritten)
+        self.assertIn("试探拉近", rewritten)
+        self.assertNotIn("彻底决裂", rewritten)
+
+        # --mode beat 在 ch005 策划时，应对截至 ch003 的“彻底决裂”发出关系张力提醒
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp) / "rel-book"
+            run_script("init_book.py", "rel-book", "--dest", str(book_dir))
+            (book_dir / "tracking" / "character-state.md").write_text(state, encoding="utf-8")
+            (book_dir / "bible" / "characters" / "akito.md").write_text(
+                "---\nid: akito\nname: 鹰原秋人\nstatus: alive\n---\n", encoding="utf-8"
+            )
+            (book_dir / "bible" / "characters" / "shiori.md").write_text(
+                "---\nid: shiori\nname: 白石栞\nstatus: alive\n---\n", encoding="utf-8"
+            )
+            beat_res = run_script("pack_context.py", str(book_dir), "ch005", "--mode", "beat")
+            self.assertEqual(beat_res.returncode, 0, beat_res.stderr)
+            self.assertIn("关系张力提醒", beat_res.stdout)
+            self.assertIn("彻底决裂", beat_res.stdout)
+
+    def test_pack_context_sync_mode_preflight_and_window_alert(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp) / "sync-book"
+            run_script("init_book.py", "sync-book", "--dest", str(book_dir))
+            (book_dir / "tracking" / "rolling-summary.md").write_text(
+                "# 滚动摘要\n\n## 近期逐章摘要\n"
+                + "\n".join(f"- **ch{i:03d}**：第 {i} 章剧情摘要。" for i in range(1, 9))
+                + "\n",
+                encoding="utf-8",
+            )
+            ch8 = book_dir / "manuscript" / "chapters" / "ch008"
+            ch9 = book_dir / "manuscript" / "chapters" / "ch009"
+            ch8.mkdir(parents=True)
+            ch9.mkdir(parents=True)
+            (ch8 / "beat.md").write_text("---\nchapter: ch008\nstatus: drafted\n---\n", encoding="utf-8")
+            (ch9 / "beat.md").write_text(
+                "---\nchapter: ch009\nstatus: drafted\npov: hero\ncast: [hero]\nforeshadowing_touch: [F009]\n---\n细纲正文\n",
+                encoding="utf-8",
+            )
+            (ch9 / "review.md").write_text(
+                "---\nchapter: ch009\nstatus: pending_confirmation\n---\n", encoding="utf-8"
+            )
+
+            # 缺少 draft.md 时应报错返回非零退出码
+            missing = run_script("pack_context.py", str(book_dir), "ch009", "--mode", "sync")
+            self.assertNotEqual(missing.returncode, 0)
+
+            (ch9 / "draft.md").write_text("第九章定稿正文内容，用于验证章后同步一键打包。", encoding="utf-8")
+            sync_pack = run_script("pack_context.py", str(book_dir), "ch009", "--mode", "sync")
+            self.assertEqual(sync_pack.returncode, 0, sync_pack.stderr)
+            sout = sync_pack.stdout
+            self.assertIn("章后同步上下文包", sout)
+            self.assertIn("已有 8 条（≥ 8 章）", sout)
+            self.assertIn("pending_confirmation", sout)
+            self.assertIn("前序章节 `ch008` 尚未 `synced`", sout)
+            self.assertIn("第九章定稿正文内容", sout)
+            self.assertIn("作者事实 vs. 派生投影", sout)
+
 
 class TestContinuityAndLint(unittest.TestCase):
     def test_demo_book_full_regression(self) -> None:
@@ -506,6 +610,12 @@ class TestContinuityAndLint(unittest.TestCase):
             (book_dir / "bible" / "characters" / "hero.md").write_text(
                 "---\nid: hero\nname: 主角\nstatus: alive\n---\n", encoding="utf-8"
             )
+            (book_dir / "bible" / "characters" / "_index.md").write_text(
+                "| ID | 姓名 | 角色定位 | 状态 | 首次登场 |\n"
+                "| :--- | :--- | :--- | :--- | :--- |\n"
+                "| hero | 主角 | protagonist | alive | ch001 |\n",
+                encoding="utf-8",
+            )
             ch1 = book_dir / "manuscript" / "chapters" / "ch001"
             ch1.mkdir(parents=True)
             (ch1 / "beat.md").write_text(
@@ -528,6 +638,102 @@ class TestContinuityAndLint(unittest.TestCase):
             chk2 = run_script("check_continuity.py", str(book_dir))
             self.assertNotEqual(chk2.returncode, 0)
             self.assertIn("review.md 的 status='wrong_val' 非法", chk2.stdout)
+
+    def test_foreshadowing_dormant_and_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp) / "fs-book"
+            run_script("init_book.py", "fs-book", "--dest", str(book_dir))
+            cfg_path = book_dir / ".novel-kit.yaml"
+            cfg_path.write_text(
+                cfg_path.read_text(encoding="utf-8").replace("dormant_chapters: 15", "dormant_chapters: 5"),
+                encoding="utf-8",
+            )
+            (book_dir / "bible" / "characters" / "hero.md").write_text(
+                "---\nid: hero\nname: 主角\nstatus: alive\n---\n", encoding="utf-8"
+            )
+            (book_dir / "bible" / "characters" / "_index.md").write_text(
+                "| ID | 姓名 | 角色定位 | 状态 | 首次登场 |\n"
+                "| :--- | :--- | :--- | :--- | :--- |\n"
+                "| hero | 主角 | protagonist | alive | ch001 |\n",
+                encoding="utf-8",
+            )
+            (book_dir / "tracking" / "foreshadowing.md").write_text(
+                "## F001 | 长线沉寂伏笔\n"
+                "- **status**: active\n"
+                "- **planted_ch**: ch001\n"
+                "- **last_touched_ch**: ch002\n"
+                "- **target_ch**: ch030\n"
+                "- **priority**: high\n"
+                "- **reader_knows**: 旧怀表停在三点。\n"
+                "- **author_truth**: 案发时刻。\n\n"
+                "## F002 | 候选自然细节\n"
+                "- **status**: candidate\n"
+                "- **planted_ch**: ch004\n"
+                "- **priority**: low\n"
+                "- **reader_knows**: 门卫左耳有疤。\n",
+                encoding="utf-8",
+            )
+            ch8 = book_dir / "manuscript" / "chapters" / "ch008"
+            ch8.mkdir(parents=True)
+            (ch8 / "beat.md").write_text(
+                "---\nchapter: ch008\nstatus: synced\npov: hero\ncast: [hero]\n---\n", encoding="utf-8"
+            )
+            (ch8 / "draft.md").write_text("第八章正文", encoding="utf-8")
+
+            # ch008 - ch002 = 6 >= 5 应触发沉寂警告；candidate 不应报错
+            chk = run_script("check_continuity.py", str(book_dir), "--strict")
+            self.assertNotEqual(chk.returncode, 0)
+            self.assertIn("长期沉寂", chk.stdout)
+            self.assertIn("F001", chk.stdout)
+            self.assertNotIn("F002", chk.stdout)
+
+            # --mode beat 策划 ch009 应把 F001 归入长期沉寂桶、F002 归入候选线索桶
+            beat_pack = run_script("pack_context.py", str(book_dir), "ch009", "--mode", "beat")
+            self.assertEqual(beat_pack.returncode, 0, beat_pack.stderr)
+            self.assertIn("长期沉寂伏笔", beat_pack.stdout)
+            self.assertIn("候选线索（candidate", beat_pack.stdout)
+            self.assertIn("案发时刻", beat_pack.stdout)
+
+            # 更新 last_touched_ch 到 ch007 后（8 - 7 = 1 < 5），沉寂警告应消除
+            fs_path = book_dir / "tracking" / "foreshadowing.md"
+            fs_path.write_text(
+                fs_path.read_text(encoding="utf-8").replace("last_touched_ch**: ch002", "last_touched_ch**: ch007"),
+                encoding="utf-8",
+            )
+            chk_ok = run_script("check_continuity.py", str(book_dir), "--strict")
+            self.assertEqual(chk_ok.returncode, 0, chk_ok.stdout + chk_ok.stderr)
+
+    def test_book_stats_and_export_book(self) -> None:
+        # 1. book_stats.py Markdown 与 JSON 输出
+        st_md = run_script("book_stats.py", "examples/demo-book")
+        self.assertEqual(st_md.returncode, 0, st_md.stderr)
+        self.assertIn("雾港旧书店", st_md.stdout)
+        self.assertIn("ch001", st_md.stdout)
+        self.assertIn("ch002", st_md.stdout)
+
+        st_json = run_script("book_stats.py", "examples/demo-book", "--json")
+        self.assertEqual(st_json.returncode, 0, st_json.stderr)
+        payload = json.loads(st_json.stdout)
+        self.assertEqual(payload["summary"]["written_chapters"], 2)
+        self.assertEqual(payload["summary"]["synced_chapters"], 1)
+        self.assertEqual(payload["summary"]["total_net_chars"], 1914)
+        self.assertEqual(payload["foreshadowing"]["by_status"]["active"], 2)
+
+        # 2. export_book.py：全书 MD、--only-synced 过滤与纯文本 TXT 输出
+        with tempfile.TemporaryDirectory() as tmp:
+            md_out = Path(tmp) / "full.md"
+            ex_md = run_script("export_book.py", "examples/demo-book", "--format", "md", "--out", str(md_out))
+            self.assertEqual(ex_md.returncode, 0, ex_md.stderr)
+            md_text = md_out.read_text(encoding="utf-8")
+            self.assertIn("# 雾港旧书店", md_text)
+            self.assertIn("## 第 1 章：", md_text)
+            self.assertIn("## 第 2 章：", md_text)
+
+            ex_synced = run_script("export_book.py", "examples/demo-book", "--format", "txt", "--only-synced")
+            self.assertEqual(ex_synced.returncode, 0, ex_synced.stderr)
+            self.assertIn("第 1 章", ex_synced.stdout)
+            self.assertNotIn("第 2 章", ex_synced.stdout)
+            self.assertNotIn("## ", ex_synced.stdout)
 
 
 if __name__ == "__main__":

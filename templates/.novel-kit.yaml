@@ -36,3 +36,8 @@ lint:
 context:
   max_reader_known_entries: 40
   recent_reader_known_chapters: 8
+
+# 伏笔台账追踪配置（供 check_continuity.py 与 pack_context.py --mode beat 读取）
+foreshadowing:
+  # 活跃伏笔超过该章数未触碰（依据 last_touched_ch 或 planted_ch）则触发沉寂提醒；设为 0 关闭
+  dormant_chapters: 15

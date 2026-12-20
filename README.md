@@ -23,7 +23,7 @@ flowchart TD
 整套流程的核心运行逻辑可以概括为 4 句话：
 1. **不靠长对话记忆**：每次写稿都是无状态的，由脚本按确定性规则把本章需要的设定、出场角色卡和前文末尾精准拼装给 AI。
 2. **信息视角严格隔离**：`tracking/author-truth.md`（作者真相）和 `tracking/reader-known.md`（读者已知）分开存放，写正文和润色时强制禁止 AI 读取前者，彻底杜绝角色“未卜先知”和提前剧透。
-3. **所有关键节点由人拍板**：细纲不批准不写正文、去味只给对照表由人勾选、章后状态变更必须先出提案经你确认再写入台账。
+3. **所有关键节点由人拍板（作者事实 > 派生投影）**：细纲不批准不写正文、审稿落盘 `review.md` 快照由人勾选、章后状态变更必须先出提案经你确认再写入台账；AI 归纳的摘要/快照等派生投影绝不静默覆盖作者手改过的事实。
 4. **硬逻辑交给脚本，创造力交给 AI**：死人复活、伏笔倒置或逾期、AI 腔套话由本地 Python 脚本确定性拦截，不靠提示词祈祷模型自律。
 
 ---
@@ -122,10 +122,10 @@ python3 scripts/init_book.py my-first-book --title "你的书名" --genre "都�
 
 #### 第 4 步：章后状态提取与人工审批回写（`state-sync`）
 * **怎么触发**：
-  > “`ch002` 定稿了，请用 `state-sync` 提取本章状态变更提案。”
+  > “`ch002` 定稿了，请用 `state-sync` 跑 `pack_context.py --mode sync` 提取本章状态变更提案。”
 * **运作过程**：
-  1. AI 对比定稿与旧台账，输出一份**只读的 6 块《第 2 章状态变更提案》**：A. 带章节前缀的读者已知新增、B. 伏笔变动（含 `unplanted -> active` 落地核对）、C. 带防读心分层的角色动态快照与新角色建卡、D. **三层滚动摘要**（总梗概 + 分卷摘要 + 近 8 章滑动窗口自动淘汰归档）、E. 静态设定与词条锚定、F. 连贯性风险预警。
-  2. 你核对或删改其中几条并回复确认后，AI 才把变更写入 `tracking/` 和 `bible/`，并将 `beat.md` 标为 `status: synced`。
+  1. AI 先运行 `python3 scripts/pack_context.py <book-dir> <chXXX> --mode sync` 完成同步前预检（核查定稿字数、未确认 `review.md`、8 章滚动摘要窗口溢出），再对比定稿与旧台账输出一份**只读的 6 块《第 2 章状态变更提案》**：A. 带章节前缀的读者已知新增、B. 伏笔变动（含 `unplanted -> active` 落地、`last_touched_ch` 更新防沉寂误报、以及 `candidate` 候选线索）、C. 带防读心分层的角色动态快照、可选分章状态轨迹（供旧章返工自动历史回溯）与动态关系演进、D. **三层滚动摘要**（总梗概 + 分卷摘要 + 近 8 章滑动窗口自动淘汰归档）、E. 静态设定与词条锚定、F. 连贯性风险与作者事实冲突预警。
+  2. 你核对或删改其中几条并回复确认后，AI 才把变更写入 `tracking/` 和 `bible/`（绝不静默覆盖作者已手改事实），并将 `beat.md` 标为 `status: synced`。
   3. 最后运行 `scripts/check_continuity.py` 过一遍确定性连续性门禁，确认无误后进入下一章。
 
 #### 可选分支：推翻重写旧章或中期调整大纲（`revision-rollback`）
@@ -155,16 +155,22 @@ python3 scripts/init_book.py my-first-book --title "你的书名" --genre "都�
 # 1. 初始化一本新书（加 --git 自动开启内层独立 Git 仓库，默认不复制冗余模板文件）
 python3 scripts/init_book.py <book-slug> --title "<书名>" --genre "<题材>" --git
 
-# 2. 按模式组装上下文（draft 默认防剧透写稿；polish 防剧透双轨审稿；beat 写前策划与 Preflight 预检）
-python3 scripts/pack_context.py <book-dir> <chXXX> [--mode draft|polish|beat] [--scene N] [--resume]
+# 2. 按模式组装上下文（draft 默认防剧透写稿；polish 防剧透双轨审稿；beat 策划与 Preflight 预检；sync 章后同步打包）
+python3 scripts/pack_context.py <book-dir> <chXXX> [--mode draft|polish|beat|sync] [--scene N] [--resume]
 
-# 3. 运行全书确定性连续性门禁（检查配置版本、死人复活、缺卡/索引、多视角、跨章断层、漏埋/逾期伏笔）
+# 3. 运行全书确定性连续性门禁（检查配置版本、死人复活、缺卡/索引、多视角、跨章断层、漏埋/逾期/长期沉寂伏笔与 review.md 状态）
 python3 scripts/check_continuity.py <book-dir> [--strict]
 
 # 4. 扫描指定章节的高频 AI 腔、自定义阈值密度、标点密度、段首同构及角色微动作/短语复读
 python3 scripts/lint_prose.py <book-dir> <chXXX>
 
-# 5. 运行引擎零依赖自动化单元测试套件
+# 5. 查看全书进度、字数偏差、审稿与伏笔健康度总览仪表盘（支持 --json 机读输出）
+python3 scripts/book_stats.py <book-dir> [--json]
+
+# 6. 按范围或全书合并导出为可阅读/可发书的 Markdown 或纯文本 TXT
+python3 scripts/export_book.py <book-dir> [--format md|txt] [--from ch001] [--to ch010] [--only-synced] [--out book.txt]
+
+# 7. 运行引擎零依赖自动化单元测试套件
 python3 -m unittest discover -s tests -v
 ```
 
@@ -200,6 +206,9 @@ lint:
 context:
   max_reader_known_entries: 40    # 超过此条目数时自动折叠早期低相关条目
   recent_reader_known_chapters: 8 # 始终完整保留最近 N 章的 reader-known 条目
+
+foreshadowing:
+  dormant_chapters: 15            # 活跃伏笔超过该章数未触碰（按 last_touched_ch/planted_ch）触发沉寂提醒；0 为关闭
 ```
 
 ---

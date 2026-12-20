@@ -18,7 +18,7 @@ max_turns: 20
    - `manuscript/outline.md`
    - 未在本章 `beat.md` 的 `cast` 列表中出现的角色卡
    - 任何角色卡中的隐藏设定/秘密小节
-   - **严禁运行 `pack_context.py --mode beat`**（该模式含幕后真相，仅限策划阶段使用）
+   - **严禁运行 `pack_context.py --mode beat` 或 `--mode sync`**（这两种模式含幕后真相，仅限策划与章后同步使用）
 2. **唯一推荐输入源**：先调用 `run_shell_command` 执行（默认 `--mode draft`）：
    ```bash
    python3 scripts/pack_context.py <book-dir> <chXXX> [--scene N] [--resume]

@@ -13,7 +13,7 @@ description: 双轨审稿与去 AI 味。当某章初稿 draft.md 已完成，�
 - **允许读取**：`pack_context.py --mode polish` 输出、`draft.md`、已有 `review.md`（若存在）。
 - **严格禁止读取 / 调用**：
   - `tracking/author-truth.md`、`manuscript/outline.md` 后续剧情、角色卡隐藏小节；
-  - **严禁调用 `pack_context.py --mode beat`**（该模式含幕后真相，仅限 `chapter-beat` 使用）。
+  - **严禁调用 `pack_context.py --mode beat` 或 `--mode sync`**（这两种模式含幕后真相，仅限策划与章后同步使用）。
 - **允许写入**：
   - 审稿阶段：可先按 `templates/manuscript/chapters/_review-template.md` 落盘 `manuscript/chapters/<chXXX>/review.md`（初始 `status: pending_confirmation`），作为跨会话可追溯的人工确认快照；
   - 修订阶段：仅在获得作者明确回复采纳编号或直接在 `review.md` 中勾选 `[x]` 后，局部精准修改 `manuscript/chapters/<chXXX>/draft.md`，并将 `review.md` 状态更新为 `status: applied`（或作者决定全部放弃时标为 `dismissed`）。

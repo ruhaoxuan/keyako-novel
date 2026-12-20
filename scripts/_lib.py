@@ -9,7 +9,7 @@ from typing import Any
 
 SUPPORTED_SCHEMA_VERSIONS = {1}
 VALID_BEAT_STATUSES = {"beat_draft", "beat_approved", "drafting", "drafted", "synced"}
-VALID_FORESHADOW_STATUSES = {"unplanted", "active", "resolved", "dropped"}
+VALID_FORESHADOW_STATUSES = {"candidate", "unplanted", "active", "resolved", "dropped"}
 VALID_REVIEW_STATUSES = {"pending_confirmation", "applied", "dismissed"}
 VALID_CRAFT_STAGES = {"all", "beat", "draft", "polish"}
 
@@ -21,6 +21,9 @@ DEFAULT_BOOK_CONFIG: dict[str, Any] = {
     "pov": "第三人称限制视角",
     "word_target_per_chapter": 2500,
     "enabled_craft_skills": [],
+    "foreshadowing": {
+        "dormant_chapters": 15,
+    },
     "lint": {
         "density_limits": {},
         "max_em_dash_per_k": 4.5,
@@ -272,6 +275,90 @@ def normalize_str_list(val: Any) -> list[str]:
 def chapter_num(ch: Any) -> int:
     m = re.search(r"(\d+)", str(ch or ""))
     return int(m.group(1)) if m else 0
+
+
+def strip_markdown_for_count(text: str) -> str:
+    """剥离 YAML Frontmatter、HTML 注释、Markdown 标题符与空白，统计纯正文净字数。"""
+    _, body = parse_frontmatter(text)
+    body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    cleaned_lines = [
+        ln for ln in body.splitlines()
+        if not re.match(r"^\s*#{1,6}\s+", ln) and not re.match(r"^\s*(?:---|\*\*\*)\s*$", ln)
+    ]
+    return re.sub(r"\s+", "", "\n".join(cleaned_lines))
+
+
+def foreshadowing_last_touch_num(info: dict[str, Any]) -> int:
+    """获取伏笔最近触碰章节号（优先 last_touched_ch，缺省回退 planted_ch）。"""
+    last_n = chapter_num(info.get("last_touched_ch", ""))
+    if last_n > 0:
+        return last_n
+    return chapter_num(info.get("planted_ch", ""))
+
+
+def parse_character_timeline_entries(state_text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """解析 character-state.md 中可选的「角色状态分章轨迹」与「动态关系演进」条目。"""
+    state_events: list[dict[str, Any]] = []
+    rel_events: list[dict[str, Any]] = []
+    section = ""
+
+    for raw in state_text.splitlines():
+        if re.match(r"^##\s+", raw):
+            if "分章轨迹" in raw or "State History" in raw or "状态轨迹" in raw:
+                section = "state_history"
+            elif "动态关系" in raw or "关系演进" in raw or "Relationships" in raw:
+                section = "relationships"
+            else:
+                section = ""
+            continue
+        if not section:
+            continue
+
+        stripped = raw.strip()
+        if not stripped.startswith("-"):
+            continue
+
+        if section == "state_history":
+            # 格式：- **ch001 | lin-mo**：位置=…；状态=…
+            m = re.match(
+                r"^-\s+\*\*(ch\d+)\s*\|\s*([A-Za-z0-9_-]+)(?:[（(][^）)]*[）)])?\*\*\s*[:：]\s*(.+)$",
+                stripped,
+                re.I,
+            )
+            if m:
+                state_events.append(
+                    {
+                        "chapter": m.group(1).lower(),
+                        "chapter_num": chapter_num(m.group(1)),
+                        "char_id": m.group(2).strip(),
+                        "detail": m.group(3).strip(),
+                        "raw": raw,
+                    }
+                )
+        elif section == "relationships":
+            # 格式：- **ch001 | lin-mo <-> chen-yu**：关系=试探戒备（说明）
+            m = re.match(
+                r"^-\s+\*\*(ch\d+)\s*\|\s*([A-Za-z0-9_-]+)\s*(?:<->|↔|—|--|-)\s*([A-Za-z0-9_-]+)\*\*\s*[:：]\s*(.+)$",
+                stripped,
+                re.I,
+            )
+            if m:
+                a_id = m.group(2).strip()
+                b_id = m.group(3).strip()
+                pair = tuple(sorted((a_id, b_id)))
+                rel_events.append(
+                    {
+                        "chapter": m.group(1).lower(),
+                        "chapter_num": chapter_num(m.group(1)),
+                        "char_a": a_id,
+                        "char_b": b_id,
+                        "pair": pair,
+                        "detail": m.group(4).strip(),
+                        "raw": raw,
+                    }
+                )
+
+    return state_events, rel_events
 
 
 def strip_spoiler_comments(text: str) -> str:

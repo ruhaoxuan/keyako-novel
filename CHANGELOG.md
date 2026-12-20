@@ -13,8 +13,14 @@
   - `--mode polish` 保持防剧透物理隔离，自动默认包含本章水位线 `reader-known`、从脱敏 `beat.md` 抽取 `[10.5] 本章冻结目标验收清单`，并在存在 `chXXX/review.md` 时自动载入审稿确认快照供跨会话续审。
 - **双轨审稿与审稿快照落盘（`templates/manuscript/chapters/_review-template.md`）**：升级 `skills/chapter-polish/SKILL.md` 与 `.gemini/agents/chapter-polisher.md`，审稿拆分为「轨道 A：Quote-grounded 章节目标与披露边界审计（`Pass / Partial / Unmet / Risk` + 行号原文引文）」与「轨道 B：程序化初筛与声线去味」，支持落盘 `chXXX/review.md`（`pending_confirmation -> applied | dismissed`）供作者勾选 `[x]` 或跨会话确认后再局部替换 `draft.md`。
 - **分阶段技法绑定（Stage-bound Craft Skills）**：`.novel-kit.yaml` 的 `enabled_craft_skills` 新增 `all / beat / draft / polish` 分阶段字典写法（100% 向下兼容旧版扁平列表，`schema_version` 仍为 `1`），由 `pack_context.py --mode <stage>` 按阶段精准注入，避免无关技法稀释写稿注意力。
+- **伏笔长期沉寂预警与 `candidate` 候选态**：`tracking/foreshadowing.md` 支持 `candidate`（候选线索）状态与可选字段 `last_touched_ch`，`.novel-kit.yaml` 新增 `foreshadowing.dormant_chapters`（默认 15 章）；`check_continuity.py` 与 `pack_context.py --mode beat` 自动识别长期沉寂伏笔并在写前 Preflight 中优先调度。
+- **全书进度总览与成品导出工具链**：新增零依赖脚本 `scripts/book_stats.py`（输出逐章状态/字数偏差矩阵、伏笔健康度与角色统计，支持 `--json`）与 `scripts/export_book.py`（支持按章节范围与 `--only-synced` 合并导出干净的 Markdown 或纯文本 TXT）。
+- **人物状态分章轨迹回溯与动态关系张力预检**：`tracking/character-state.md` 新增可选区块 `## 角色状态分章轨迹` 与 `## 动态关系演进`（完全向下兼容）；返工重写旧章时 `pack_context.py` 自动屏蔽未来实时快照并按历史水位回溯轨迹，写前 `--mode beat` 自动对敌对/决裂/冷战等紧张关系发出防跳变提醒。
+- **`scripts/pack_context.py --mode sync` 章后同步打包模式**：一键执行同步前预检（定稿净字数、未确认 `review.md`、前章同步状态、8 章滚动摘要窗口溢出提示）并装配定稿正文、细纲与全部台账基线。
 
 ### Changed
+- **显式确立「作者事实 vs. 派生投影」铁律**：在 `AGENTS.md`、`README.md`、`skills/state-sync/SKILL.md` 与 `skills/revision-rollback/SKILL.md` 中明文约定：AI 归纳的摘要/状态快照属于派生投影，绝不可静默覆盖作者手写或确认过的事实，冲突项必须进入提案由作者裁决。
+- **`scripts/lint_prose.py` 复用公共字数统计函数**：将 `strip_markdown_for_count` 下沉至 `scripts/_lib.py`，供 `lint_prose.py`、`book_stats.py`、`export_book.py` 与 `pack_context.py --mode sync` 统一复用。
 - **`scripts/check_continuity.py` 与 `scripts/init_book.py` 联动升级**：`check_continuity.py` 支持校验分阶段 `enabled_craft_skills` 键名与文件存在性，并校验可选 `chXXX/review.md` 的状态枚举（若已 `synced` 但仍存在 `pending_confirmation` 的 `review.md` 会发出警告）；`init_book.py` 默认跳过 `_review-template.md` 防模板漂移。
 - **`AGENTS.md`、`README.md`、`skills/chapter-beat`、`skills/chapter-draft` 与 `.gemini/agents/` 同步隔离契约**：在写稿与审稿规范及子代理定义中明确禁止调用 `pack_context.py --mode beat`，并同步三模式打包命令与双轨审稿流程说明。
 - **`skills/chapter-polish/SKILL.md` 与 `skills/chapter-draft/SKILL.md` 补充隐性散文腔与旁白考评反面样例**：显式纳入半文言「便」、伪量化「了一分」、对话考评旁白与说明书式长定语专项核查，破除大模型同源审美盲区。
