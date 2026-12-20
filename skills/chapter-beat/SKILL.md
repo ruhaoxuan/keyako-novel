@@ -6,15 +6,17 @@ description: 章纲与场景节拍策划。在动笔写新一章正文之前使�
 # chapter-beat：章纲与场景节拍策划
 
 ## 读写权限
+- **优先输入**：先运行 `python3 scripts/pack_context.py <book-dir> <chXXX> --mode beat` 一次性获取**写前一致性预检（Preflight）**、按优先级排好序的伏笔调度清单、策划阶段技法（`enabled_craft_skills.beat` / `all`）、大纲、真相、角色快照与上一章末尾衔接（无需手动逐个翻读 7–9 个文件）。
 - **允许读取**：`.novel-kit.yaml`、`constitution.md`、`manuscript/outline.md`、`tracking/rolling-summary.md`、`tracking/foreshadowing.md`、`tracking/character-state.md`、`tracking/author-truth.md`、`tracking/reader-known.md`、上一章 `draft.md` 末尾。
 - **允许写入**：仅创建或更新 `manuscript/chapters/<chXXX>/beat.md`。
 - **禁止行为**：严禁在 `beat.md` 获得作者批准（`status: beat_approved`）前直接偷跑写正文；批准细纲后，**严禁在当前读过 `author-truth.md` 的会话里直接顺手写正文**（应交由独立 `@chapter-drafter` 子代理或新会话执行）。
 
 ## 交互流程
 
-1. **前置检查**：
-   - 核对上一章是否已完成 `state-sync`（上一章 `beat.md` 应为 `status: synced`）；若未同步，先提醒作者确认是否补做回写。
-   - 参照 `tracking/foreshadowing.md`，按「**漏埋提醒（unplanted 但已到埋设章）→ 逾期 → 本章到期 → 近期临近**」顺序列出值得在本章埋设、推进或回收的伏笔 ID。
+1. **确定性写前预检（Preflight）**：
+   - 先运行 `python3 scripts/pack_context.py <book-dir> <chXXX> --mode beat` 获取自动装配的策划包；
+   - 优先核对 `[0] 写前一致性预检（Preflight）` 中的预警：若上一章尚未 `synced` 或存在 `pending_confirmation` 的 `review.md`，先提醒作者确认是否补做收尾；留意非存活角色警戒（`dead`/`missing`），避免误排已退场角色出场；
+   - 按脚本排好序的「**漏埋提醒（unplanted 但已到埋设章）→ 逾期 → 本章到期 → 近期临近**」顺序列出值得在本章埋设、推进或回收的伏笔 ID。
 2. **输出本章约束简报**：
    - 简明列出：本章对应的大纲节点、承接上一章的悬念、当前主角位置与状态、本章拟触碰的伏笔。
 3. **给出 3–5 个场景节拍草案（遵循连续动线、多视角清晰度与防反向剧透原则）**：

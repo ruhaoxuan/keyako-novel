@@ -10,6 +10,8 @@ from typing import Any
 SUPPORTED_SCHEMA_VERSIONS = {1}
 VALID_BEAT_STATUSES = {"beat_draft", "beat_approved", "drafting", "drafted", "synced"}
 VALID_FORESHADOW_STATUSES = {"unplanted", "active", "resolved", "dropped"}
+VALID_REVIEW_STATUSES = {"pending_confirmation", "applied", "dismissed"}
+VALID_CRAFT_STAGES = {"all", "beat", "draft", "polish"}
 
 DEFAULT_BOOK_CONFIG: dict[str, Any] = {
     "schema_version": 1,
@@ -388,6 +390,33 @@ def parse_foreshadowing(path: Path) -> dict[str, dict[str, Any]]:
                     info["safe_lines"].append(ln)
         items[fid] = info
     return items
+
+
+def resolve_stage_craft_skills(book_cfg: dict[str, Any], stage: str) -> list[str]:
+    """按阶段解析 enabled_craft_skills（向下兼容旧版扁平列表，也支持 all/beat/draft/polish 分阶段字典）。"""
+    raw = book_cfg.get("enabled_craft_skills")
+    if isinstance(raw, dict):
+        combined = normalize_str_list(raw.get("all")) + normalize_str_list(raw.get(stage))
+        return list(dict.fromkeys(combined))
+    # 旧版扁平列表（或单值字符串）默认注入 draft 与 polish，不污染 beat 策划
+    if stage in ("draft", "polish"):
+        return list(dict.fromkeys(normalize_str_list(raw)))
+    return []
+
+
+def iter_configured_craft_skills(book_cfg: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """返回配置中声明的全部去重技法名及未知阶段键列表，供 check_continuity.py 校验。"""
+    raw = book_cfg.get("enabled_craft_skills")
+    if isinstance(raw, dict):
+        all_skills: list[str] = []
+        invalid_stages: list[str] = []
+        for k, v in raw.items():
+            stage_key = str(k).strip()
+            if stage_key not in VALID_CRAFT_STAGES:
+                invalid_stages.append(stage_key)
+            all_skills.extend(normalize_str_list(v))
+        return list(dict.fromkeys(all_skills)), invalid_stages
+    return list(dict.fromkeys(normalize_str_list(raw))), []
 
 
 def resolve_craft_skill_path(book_dir: Path, repo_root: Path, skill_name: str) -> Path | None:

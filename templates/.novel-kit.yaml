@@ -7,7 +7,14 @@ pov: 第三人称限制视角
 word_target_per_chapter: 2500
 
 # 本书启用的可选技法 Skill（优先从本书 local-skills/<name>/SKILL.md 或 <name>.md 加载，其次从引擎 skills/ 加载）
-enabled_craft_skills: []
+# 兼容两种写法：
+#   1) 简写扁平列表：enabled_craft_skills: [dialogue-snap]（自动注入 draft 与 polish）
+#   2) 分阶段精确绑定：按 all / beat / draft / polish 分别挂载，避免无关技法稀释写稿注意力
+enabled_craft_skills:
+  all: []
+  beat: []
+  draft: []
+  polish: []
 
 # 本书专属去味扫描配置（供 lint_prose.py 读取，按题材自由覆盖）
 lint:

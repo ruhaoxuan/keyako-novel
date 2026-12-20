@@ -99,7 +99,7 @@ python3 scripts/init_book.py my-first-book --title "你的书名" --genre "都�
 #### 第 1 步：章纲与场景节拍策划（`chapter-beat`）
 * **怎么触发**：
   > “请用 `chapter-beat` 帮我策划 `workspace/my-first-book` 的 `ch002` 细纲。”
-* **运作过程**：AI 读取大纲、上章末尾、角色当前状态、逾期/临近伏笔以及 `author-truth.md`，优先围绕 **1 条贯穿事件或连续动线**（控制无因果硬切 ≤ 1 次）设计 3–5 个场景节拍，标明各场建议篇幅、场景衔接方式、信息披露边界与章末钩子，为日常闲笔留出呼吸感。你调整并拍板后，AI 写入 `manuscript/chapters/ch002/beat.md`，并在 YAML 头部标记 `status: beat_approved`。
+* **运作过程**：AI 先运行 `python3 scripts/pack_context.py <book-dir> <chXXX> --mode beat`，一次性完成**写前一致性预检（Preflight）**（上章是否已 `synced`、非存活角色警戒、按「漏埋 → 逾期 → 本章到期 → 临近」排序的伏笔调度）并加载策划阶段技法（`enabled_craft_skills.beat`）、大纲、真相、角色快照与上章末尾；随后围绕 **1 条贯穿事件或连续动线**（控制无因果硬切 ≤ 1 次）设计 3–5 个场景节拍，标明各场建议篇幅、场景衔接方式、信息披露边界与章末钩子，为日常闲笔留出呼吸感。你调整并拍板后，AI 写入 `manuscript/chapters/ch002/beat.md`，并在 YAML 头部标记 `status: beat_approved`。
 
 #### 第 2 步：防剧透上下文打包与正文写作（`chapter-draft` / `@chapter-drafter`）
 * **会话级防剧透隔离（强烈建议）**：如果当前会话刚做完 `chapter-beat`（读过 `author-truth.md`），**请勿在同一上下文里直接写正文**：
@@ -112,10 +112,13 @@ python3 scripts/init_book.py my-first-book --title "你的书名" --genre "都�
   2. 长章分段续写（`--scene N --resume`）时，除末尾 2000 字外还会自动提取前半段已写内容的场景骨架，消除 2000 字窗口外的章内记忆黑洞，并在 `beat.md` 中用 `status: drafting` 与 `drafted_scenes` 追踪进度。
   3. AI 基于干净上下文，遵守反设定报幕、反行程播报硬衔接、微动作克制（防脸谱化刷屏）与限制视角边界落笔，输出到 `manuscript/chapters/ch002/draft.md`。
 
-#### 第 3 步：程序化初筛与声线去味（`chapter-polish` / `@chapter-polisher`）
+#### 第 3 步：双轨审稿、快照确认与声线去味（`chapter-polish` / `@chapter-polisher`）
 * **怎么触发**：
-  > “`@chapter-polisher` 请用 `chapter-polish` 审一下 `workspace/my-first-book` 的 `ch002` 初稿，先跑 `lint_prose.py`，再给我改前改后对照。”
-* **运作过程**：独立子代理先运行 `scripts/lint_prose.py`（自动读取 `.novel-kit.yaml` 的题材专属 `lint` 阈值），扫描高频 AI 腔、呼吸套话换皮、自定义黑名单、可配置修饰词密度、全文破折号/省略号密度、连续段首句式同构、角色微动作高频复读及高频短语复读；再对照角色卡复核 8 类问题，输出**改前 / 改后对照表**。你挑选要采纳的条目后，AI 只做局部精准替换，绝不篡改剧情事实。
+  > “`@chapter-polisher` 请用 `chapter-polish` 审一下 `workspace/my-first-book` 的 `ch002` 初稿，先跑 `lint_prose.py` 和 `pack_context.py --mode polish`，落盘 `review.md` 给我挑选。”
+* **运作过程**：独立子代理先运行 `scripts/lint_prose.py`（自动读取 `.novel-kit.yaml` 的题材专属 `lint` 阈值）和 `scripts/pack_context.py <book-dir> <chXXX> --mode polish`（自动加载 `polish` 阶段技法与从 `beat.md` 抽取的**冻结目标验收清单**），完成双轨审稿并落盘 `manuscript/chapters/ch002/review.md`（`status: pending_confirmation`）：
+  * **轨道 A（Quote-grounded 目标审计）**：逐项核查细纲目标、场景节拍、伏笔触碰与信息披露边界，给出 `Pass / Partial / Unmet / Risk` 判定与 `draft.md` 原文行号引文（Quote）；
+  * **轨道 B（程序化初筛与声线去味）**：结合 `lint_prose.py` 报告复核 9 类问题与反“细纲心理直译”，输出带编号复选框的**改前 / 改后对照表**。
+  * 你既可以直接回复要采纳的编号，也可以在 `review.md` 里勾选 `[x]` 供跨会话续审；确认后 AI 只做局部精准替换、重跑 `lint_prose.py` 复验，并将 `review.md` 标为 `status: applied`，绝不篡改剧情事实。
 
 #### 第 4 步：章后状态提取与人工审批回写（`state-sync`）
 * **怎么触发**：
@@ -140,7 +143,7 @@ python3 scripts/init_book.py my-first-book --title "你的书名" --genre "都�
 | `idea-triage` | 允许（核对冲突） | 确认后才写入 | 决定碎片晋升去向或归档 |
 | `chapter-beat` | **允许**（转为行为边界） | 禁止（只写 `beat.md`） | 拍板连续动线、多视角节拍与 `status: beat_approved` |
 | `chapter-draft` | **严格禁止（独立子代理）** | 禁止（只写 `draft.md`） | 长章分段把关节奏、口吻与衔接 |
-| `chapter-polish` | **严格禁止（独立子代理）** | 禁止（只改 `draft.md`） | 勾选要采纳的润色对照项 |
+| `chapter-polish` | **严格禁止（独立子代理）** | 禁止（只写 `review.md` 并局部改 `draft.md`） | 审核 `review.md` 双轨报告，勾选采纳项 |
 | `state-sync` | 允许（核对揭示状态） | **审批后才写入** | 审核 6 块《状态变更提案》，防静默篡改与吃书 |
 | `revision-rollback` | 允许（审计影响面） | **审批后才回滚** | 审核《回滚与校准提案》，安全返工旧章或调纲 |
 
@@ -152,8 +155,8 @@ python3 scripts/init_book.py my-first-book --title "你的书名" --genre "都�
 # 1. 初始化一本新书（加 --git 自动开启内层独立 Git 仓库，默认不复制冗余模板文件）
 python3 scripts/init_book.py <book-slug> --title "<书名>" --genre "<题材>" --git
 
-# 2. 按章组装防剧透写稿上下文（支持长章 --scene N --resume、章节水位线与可选技法加载）
-python3 scripts/pack_context.py <book-dir> <chXXX> [--scene N] [--resume]
+# 2. 按模式组装上下文（draft 默认防剧透写稿；polish 防剧透双轨审稿；beat 写前策划与 Preflight 预检）
+python3 scripts/pack_context.py <book-dir> <chXXX> [--mode draft|polish|beat] [--scene N] [--resume]
 
 # 3. 运行全书确定性连续性门禁（检查配置版本、死人复活、缺卡/索引、多视角、跨章断层、漏埋/逾期伏笔）
 python3 scripts/check_continuity.py <book-dir> [--strict]
@@ -176,7 +179,12 @@ schema_version: 1
 word_target_per_chapter: 8500
 
 # 可选叠加技法（优先加载本书 local-skills/<name>/SKILL.md 或 <name>.md，其次引擎 skills/）
-enabled_craft_skills: []
+# 兼容旧版扁平列表 enabled_craft_skills: [skill-a]，也支持按阶段精确绑定：
+enabled_craft_skills:
+  all: []       # 全阶段通用
+  beat: []      # 仅 chapter-beat（--mode beat）注入
+  draft: []     # 仅 chapter-draft（--mode draft）注入
+  polish: []    # 仅 chapter-polish（--mode polish）注入
 
 lint:
   # 留空默认使用跨题材双字阈值（轻轻: 3.0, 微微: 3.0），避免误伤武侠“轻功/微臣”

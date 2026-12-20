@@ -11,13 +11,14 @@ description: 正文写作。当某章的 beat.md 已批准（status: beat_approv
   - 在不支持 Subagent 的客户端（如网页版 Gemini），请提示作者先运行 `pack_context.py` 并新开一个干净对话再粘贴写稿。
 
 ## 读写权限（严格执行）
-- **优先输入**：先运行 `python3 scripts/pack_context.py <book-dir> <chXXX> [--scene N] [--resume]` 获取已自动过滤的干净上下文（脚本会自动加载 `.novel-kit.yaml` 中的 `enabled_craft_skills`，并按章节水位线隔离未来信息）。
-- **允许读取**：`pack_context.py` 的输出（含 `constitution.md`、可选技法、本章 `beat.md` 公开部分、`reader-known.md`、滚动摘要、本章 `cast` 公开角色卡、前文与本章已写骨架/末尾）。
-- **严格禁止读取**：
+- **优先输入**：先运行 `python3 scripts/pack_context.py <book-dir> <chXXX> [--scene N] [--resume]`（默认 `--mode draft`）获取已自动过滤的干净上下文（脚本会自动加载 `.novel-kit.yaml` 中适用于 `draft` 阶段的 `enabled_craft_skills`，并按章节水位线隔离未来信息）。
+- **允许读取**：`pack_context.py`（`--mode draft`）的输出（含 `constitution.md`、可选技法、本章 `beat.md` 公开部分、`reader-known.md`、滚动摘要、本章 `cast` 公开角色卡、前文与本章已写骨架/末尾）。
+- **严格禁止读取 / 调用**：
   - `tracking/author-truth.md`
   - `manuscript/outline.md` 中本章之后的任何内容
   - 角色卡中的隐藏设定/秘密小节
   - 未在 `cast` 中列出的角色卡
+  - **严禁调用 `pack_context.py --mode beat`**（该模式含幕后真相，仅限 `chapter-beat` 使用）
 - **允许写入**：仅写入 `manuscript/chapters/<chXXX>/draft.md`，并在写稿过程中将本章 `beat.md` 状态更新为 `status: drafting`（配 `drafted_scenes: N`），整章完成后更新为 `status: drafted`。
 
 ## 交互流程

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -175,22 +176,25 @@ class TestPackContext(unittest.TestCase):
             book_dir = Path(tmp) / "test-book"
             res = run_script("init_book.py", "test-book", "--title", "测试: #1 书名", "--dest", str(book_dir))
             self.assertEqual(res.returncode, 0, res.stderr)
-            # 默认不复制 _template.md 防止版本漂移
+            # 默认不复制 _template.md / _review-template.md 防止版本漂移
             self.assertFalse((book_dir / "bible" / "characters" / "_template.md").exists())
+            self.assertFalse((book_dir / "manuscript" / "chapters" / "_review-template.md").exists())
             # 书名带冒号和井号依然能被正确解析
             cfg, _, exists = load_book_config(book_dir)
             self.assertTrue(exists)
             self.assertEqual(cfg["title"], "测试: #1 书名")
 
-            # 添加本地技法并启用
+            # 添加本地技法并以旧版扁平列表格式启用（验证向下兼容）
             (book_dir / "local-skills" / "dialogue-snap.md").write_text(
                 "---\nname: dialogue-snap\n---\n对话要短促有力。", encoding="utf-8"
             )
             cfg_text = (book_dir / ".novel-kit.yaml").read_text(encoding="utf-8")
-            (book_dir / ".novel-kit.yaml").write_text(
-                cfg_text.replace("enabled_craft_skills: []", "enabled_craft_skills: [dialogue-snap]"),
-                encoding="utf-8",
+            cfg_text = re.sub(
+                r"enabled_craft_skills:\n(?:\s+\w+:\s*\[\]\n)+",
+                "enabled_craft_skills: [dialogue-snap]\n",
+                cfg_text,
             )
+            (book_dir / ".novel-kit.yaml").write_text(cfg_text, encoding="utf-8")
 
             # 添加角色卡与长章草稿测试骨架提取 + 严禁说破兜底屏蔽
             (book_dir / "bible" / "characters" / "hero.md").write_text(
@@ -238,6 +242,138 @@ word_target: 6000
             self.assertNotIn("旧版剧透原文绝不应出现", out)
             self.assertNotIn("新版剧透备忘也不应出现", out)
             self.assertNotIn("绝密身世", out)
+
+    def test_stage_bound_craft_skills_and_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp) / "stage-book"
+            res = run_script("init_book.py", "stage-book", "--title", "分阶段测试书", "--dest", str(book_dir))
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            # 创建四个阶段的本地技法
+            (book_dir / "local-skills" / "shared-tone.md").write_text("---\nname: shared-tone\n---\n全阶段通用基调。", encoding="utf-8")
+            (book_dir / "local-skills" / "beat-hook.md").write_text("---\nname: beat-hook\n---\n仅策划用悬疑钩子法则。", encoding="utf-8")
+            (book_dir / "local-skills" / "draft-sensory.md").write_text("---\nname: draft-sensory\n---\n仅写稿用五感描写技巧。", encoding="utf-8")
+            (book_dir / "local-skills" / "polish-trim.md").write_text("---\nname: polish-trim\n---\n仅审稿用对话删冗清单。", encoding="utf-8")
+
+            cfg_text = (book_dir / ".novel-kit.yaml").read_text(encoding="utf-8")
+            cfg_text = re.sub(
+                r"enabled_craft_skills:\n(?:\s+\w+:\s*\[\]\n)+",
+                (
+                    "enabled_craft_skills:\n"
+                    "  all: [shared-tone]\n"
+                    "  beat:\n"
+                    "    - beat-hook\n"
+                    "  draft: [draft-sensory]\n"
+                    "  polish: [polish-trim]\n"
+                ),
+                cfg_text,
+            )
+            (book_dir / ".novel-kit.yaml").write_text(cfg_text, encoding="utf-8")
+
+            # 准备角色、真相、大纲、伏笔与 ch001/ch002
+            (book_dir / "bible" / "characters" / "hero.md").write_text(
+                "---\nid: hero\nname: 林默\nstatus: alive\nfirst_appearance: ch001\n---\n"
+                "## 1. 声线\n简短。\n## 4. 隐藏设定与秘密\n角色绝密身世。",
+                encoding="utf-8",
+            )
+            (book_dir / "bible" / "characters" / "fallen.md").write_text(
+                "---\nid: fallen\nname: 旧友\nstatus: dead\ndeath_chapter: ch001\n---\n",
+                encoding="utf-8",
+            )
+            (book_dir / "manuscript" / "outline.md").write_text(
+                "# 大纲\n- `ch002`：码头冲突。\n- `ch003`：揭开老账本。\n", encoding="utf-8"
+            )
+            (book_dir / "tracking" / "author-truth.md").write_text(
+                "# 幕后真相\n- T001：真正纵火犯是港务局长。\n", encoding="utf-8"
+            )
+            (book_dir / "tracking" / "reader-known.md").write_text(
+                "# 读者已知\n- **ch001**：发现钥匙。\n- **ch002**：开发商上门。\n- **ch003**：未来未知线索。\n",
+                encoding="utf-8",
+            )
+            (book_dir / "tracking" / "foreshadowing.md").write_text(
+                "## F001 | 漏埋伏笔\n- **status**: unplanted\n- **planted_ch**: ch002\n- **target_ch**: ch006\n- **priority**: high\n- **reader_knows**: 表面线索A\n- **author_truth**: 真相A\n\n"
+                "## F002 | 逾期伏笔\n- **status**: active\n- **planted_ch**: ch001\n- **target_ch**: ch002\n- **priority**: high\n- **reader_knows**: 表面线索B\n- **author_truth**: 真相B\n\n"
+                "## F003 | 本章到期伏笔\n- **status**: active\n- **planted_ch**: ch001\n- **target_ch**: ch003\n- **priority**: medium\n- **reader_knows**: 表面线索C\n- **author_truth**: 真相C\n",
+                encoding="utf-8",
+            )
+            ch2 = book_dir / "manuscript" / "chapters" / "ch002"
+            ch2.mkdir(parents=True)
+            (ch2 / "beat.md").write_text(
+                """---
+chapter: ch002
+title: 码头冲突
+status: drafted
+pov: hero
+cast: [hero]
+foreshadowing_touch: [F002]
+word_target: 2000
+---
+# 本章目标与情绪走向
+- **核心任务**：试探修表匠口风。
+# 信息披露边界
+- **允许暴露**：开发商急于收店。
+<!-- author-only
+隐藏自查：绝不能提港务局长。
+-->
+# 场景节拍
+1. **场景 1**：修表铺交锋。
+# 章末钩子
+- 西装男盯上青铜钥匙。
+""",
+                encoding="utf-8",
+            )
+            (ch2 / "draft.md").write_text("第二章正文内容。", encoding="utf-8")
+            (ch2 / "review.md").write_text(
+                "---\nchapter: ch002\nstatus: pending_confirmation\n---\n- [x] P1：修改第一句。\n",
+                encoding="utf-8",
+            )
+
+            # 1) --mode beat：ch003/beat.md 尚未创建也应正常运行，包含 Preflight、大纲锚点、真相与 beat 技法
+            beat_pack = run_script("pack_context.py", str(book_dir), "ch003", "--mode", "beat")
+            self.assertEqual(beat_pack.returncode, 0, beat_pack.stderr)
+            bout = beat_pack.stdout
+            self.assertIn("全阶段通用基调", bout)
+            self.assertIn("仅策划用悬疑钩子法则", bout)
+            self.assertNotIn("仅写稿用五感描写技巧", bout)
+            self.assertNotIn("仅审稿用对话删冗清单", bout)
+            self.assertIn("尚未 `synced`", bout)
+            self.assertIn("fallen", bout)
+            self.assertIn("漏埋提醒", bout)
+            self.assertIn("已逾期伏笔", bout)
+            self.assertIn("本章到期伏笔", bout)
+            self.assertIn("揭开老账本", bout)
+            self.assertIn("真正纵火犯是港务局长", bout)
+
+            # 2) --mode draft：物理防剧透隔离 + 仅加载 all + draft 技法
+            draft_pack = run_script("pack_context.py", str(book_dir), "ch002", "--mode", "draft")
+            self.assertEqual(draft_pack.returncode, 0, draft_pack.stderr)
+            dout = draft_pack.stdout
+            self.assertIn("全阶段通用基调", dout)
+            self.assertIn("仅写稿用五感描写技巧", dout)
+            self.assertNotIn("仅策划用悬疑钩子法则", dout)
+            self.assertNotIn("仅审稿用对话删冗清单", dout)
+            self.assertNotIn("真正纵火犯是港务局长", dout)
+            self.assertNotIn("隐藏自查", dout)
+            self.assertNotIn("角色绝密身世", dout)
+
+            # 3) --mode polish：物理防剧透隔离 + 仅加载 all + polish 技法 + 冻结验收清单 + review.md 快照 + 含本章水位 reader-known
+            polish_pack = run_script("pack_context.py", str(book_dir), "ch002", "--mode", "polish")
+            self.assertEqual(polish_pack.returncode, 0, polish_pack.stderr)
+            pout = polish_pack.stdout
+            self.assertIn("全阶段通用基调", pout)
+            self.assertIn("仅审稿用对话删冗清单", pout)
+            self.assertNotIn("仅策划用悬疑钩子法则", pout)
+            self.assertNotIn("仅写稿用五感描写技巧", pout)
+            self.assertIn("本章冻结目标验收清单", pout)
+            self.assertIn("T01 [目标与情绪]", pout)
+            self.assertIn("[伏笔触碰]", pout)
+            self.assertIn("已有审稿意见快照", pout)
+            self.assertIn("P1：修改第一句", pout)
+            self.assertIn("开发商上门", pout)
+            self.assertNotIn("未来未知线索", pout)
+            self.assertNotIn("真正纵火犯是港务局长", pout)
+            self.assertNotIn("真相B", pout)
+            self.assertNotIn("隐藏自查", pout)
 
 
 class TestContinuityAndLint(unittest.TestCase):
@@ -350,6 +486,48 @@ class TestContinuityAndLint(unittest.TestCase):
             lint_off = run_script("lint_prose.py", str(book_dir), "ch001")
             self.assertEqual(lint_off.returncode, 0, lint_off.stderr)
             self.assertIn("规则命中 0 处", lint_off.stdout)
+
+    def test_continuity_validates_stage_skills_and_review_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp) / "rev-book"
+            run_script("init_book.py", "rev-book", "--dest", str(book_dir))
+            cfg_path = book_dir / ".novel-kit.yaml"
+            cfg_text = re.sub(
+                r"enabled_craft_skills:\n(?:\s+\w+:\s*\[\]\n)+",
+                (
+                    "enabled_craft_skills:\n"
+                    "  beat: [missing-skill]\n"
+                    "  typo_stage: []\n"
+                ),
+                cfg_path.read_text(encoding="utf-8"),
+            )
+            cfg_path.write_text(cfg_text, encoding="utf-8")
+
+            (book_dir / "bible" / "characters" / "hero.md").write_text(
+                "---\nid: hero\nname: 主角\nstatus: alive\n---\n", encoding="utf-8"
+            )
+            ch1 = book_dir / "manuscript" / "chapters" / "ch001"
+            ch1.mkdir(parents=True)
+            (ch1 / "beat.md").write_text(
+                "---\nchapter: ch001\nstatus: synced\npov: hero\ncast: [hero]\n---\n", encoding="utf-8"
+            )
+            (ch1 / "draft.md").write_text("第一章正文", encoding="utf-8")
+            (ch1 / "review.md").write_text(
+                "---\nchapter: ch001\nstatus: pending_confirmation\n---\n", encoding="utf-8"
+            )
+            chk = run_script("check_continuity.py", str(book_dir), "--strict")
+            self.assertNotEqual(chk.returncode, 0)
+            self.assertIn("未识别阶段键 'typo_stage'", chk.stdout)
+            self.assertIn("启用了可选技法 'missing-skill'", chk.stdout)
+            self.assertIn("review.md 仍处于 pending_confirmation", chk.stdout)
+
+            # 非法 review status 应报 ERROR
+            (ch1 / "review.md").write_text(
+                "---\nchapter: ch001\nstatus: wrong_val\n---\n", encoding="utf-8"
+            )
+            chk2 = run_script("check_continuity.py", str(book_dir))
+            self.assertNotEqual(chk2.returncode, 0)
+            self.assertIn("review.md 的 status='wrong_val' 非法", chk2.stdout)
 
 
 if __name__ == "__main__":

@@ -17,7 +17,9 @@ from _lib import (  # noqa: E402
     SUPPORTED_SCHEMA_VERSIONS,
     VALID_BEAT_STATUSES,
     VALID_FORESHADOW_STATUSES,
+    VALID_REVIEW_STATUSES,
     chapter_num,
+    iter_configured_craft_skills,
     load_book_config,
     load_characters_meta,
     normalize_str_list,
@@ -67,7 +69,13 @@ def main() -> int:
                 f".novel-kit.yaml 的 schema_version={sv!r} 不受当前引擎支持"
                 f"（支持版本：{sorted(SUPPORTED_SCHEMA_VERSIONS)}）"
             )
-        for sname in normalize_str_list(book_cfg.get("enabled_craft_skills")):
+        configured_skills, invalid_stages = iter_configured_craft_skills(book_cfg)
+        for bad_stage in invalid_stages:
+            warnings.append(
+                f".novel-kit.yaml 的 enabled_craft_skills 包含未识别阶段键 '{bad_stage}'"
+                "（允许值：all / beat / draft / polish）"
+            )
+        for sname in configured_skills:
             if not resolve_craft_skill_path(book_dir, REPO_ROOT, sname):
                 warnings.append(
                     f".novel-kit.yaml 启用了可选技法 '{sname}'，但未在 local-skills/ 或引擎 skills/ 中找到对应文件"
@@ -164,6 +172,22 @@ def main() -> int:
         for fid in f_ids:
             if fid not in foreshadows:
                 warnings.append(f"{cname}: foreshadowing_touch 引用了未登记的伏笔 ID '{fid}'")
+
+        review_file = cdir / "review.md"
+        if review_file.exists():
+            rmeta, _ = parse_frontmatter(review_file.read_text(encoding="utf-8"))
+            rstatus = str(rmeta.get("status", "")).strip()
+            if not rstatus:
+                warnings.append(f"{cname}: review.md 缺少 status 字段")
+            elif rstatus not in VALID_REVIEW_STATUSES:
+                errors.append(
+                    f"{cname}: review.md 的 status='{rstatus}' 非法"
+                    f"（允许值：{', '.join(sorted(VALID_REVIEW_STATUSES))}）"
+                )
+            elif rstatus == "pending_confirmation" and status == "synced":
+                warnings.append(
+                    f"{cname}: 章节已标记 synced，但 review.md 仍处于 pending_confirmation（存在未确认或未应用的审稿意见）"
+                )
 
     # 3.5 检查跨章状态断层（前章尚未 synced，后章已动笔或写完）
     for idx in range(1, len(chapter_states)):

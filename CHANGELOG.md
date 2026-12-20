@@ -8,8 +8,15 @@
 
 ### Added
 - **`scripts/lint_prose.py` 新增可配置的现代语域与隐性 AI 腔检测（`modern_register_check`）**：默认开启（古风/武侠可在 `.novel-kit.yaml` 设为 `false`），确定性拦截现代日常文中的半文言连词「便」（`literary-bian`，不误杀便当/便签/方便/即便）、伪精确量化后缀「了一分/几分」（`pseudo-quantifier`）、高频散文四字填充词（`prose-filler-idiom`，如“不紧不慢/若有似无”）及对话后考评式旁白标签（`commentary-tag`，如“接得很顺口”）。
+- **`scripts/pack_context.py` 新增 `--mode beat` 策划打包与写前预检（Preflight）以及 `--mode polish` 双轨审稿模式**：
+  - `--mode beat`（策划专用，支持在目标章 `beat.md` 尚未创建时运行）自动执行上章 `synced` 门禁检查、非存活角色警戒、草案元数据预检，并按「漏埋 → 逾期 → 本章到期 → 3 章内临近 → 其他活跃」排序调度伏笔；
+  - `--mode polish` 保持防剧透物理隔离，自动默认包含本章水位线 `reader-known`、从脱敏 `beat.md` 抽取 `[10.5] 本章冻结目标验收清单`，并在存在 `chXXX/review.md` 时自动载入审稿确认快照供跨会话续审。
+- **双轨审稿与审稿快照落盘（`templates/manuscript/chapters/_review-template.md`）**：升级 `skills/chapter-polish/SKILL.md` 与 `.gemini/agents/chapter-polisher.md`，审稿拆分为「轨道 A：Quote-grounded 章节目标与披露边界审计（`Pass / Partial / Unmet / Risk` + 行号原文引文）」与「轨道 B：程序化初筛与声线去味」，支持落盘 `chXXX/review.md`（`pending_confirmation -> applied | dismissed`）供作者勾选 `[x]` 或跨会话确认后再局部替换 `draft.md`。
+- **分阶段技法绑定（Stage-bound Craft Skills）**：`.novel-kit.yaml` 的 `enabled_craft_skills` 新增 `all / beat / draft / polish` 分阶段字典写法（100% 向下兼容旧版扁平列表，`schema_version` 仍为 `1`），由 `pack_context.py --mode <stage>` 按阶段精准注入，避免无关技法稀释写稿注意力。
 
 ### Changed
+- **`scripts/check_continuity.py` 与 `scripts/init_book.py` 联动升级**：`check_continuity.py` 支持校验分阶段 `enabled_craft_skills` 键名与文件存在性，并校验可选 `chXXX/review.md` 的状态枚举（若已 `synced` 但仍存在 `pending_confirmation` 的 `review.md` 会发出警告）；`init_book.py` 默认跳过 `_review-template.md` 防模板漂移。
+- **`AGENTS.md`、`README.md`、`skills/chapter-beat`、`skills/chapter-draft` 与 `.gemini/agents/` 同步隔离契约**：在写稿与审稿规范及子代理定义中明确禁止调用 `pack_context.py --mode beat`，并同步三模式打包命令与双轨审稿流程说明。
 - **`skills/chapter-polish/SKILL.md` 与 `skills/chapter-draft/SKILL.md` 补充隐性散文腔与旁白考评反面样例**：显式纳入半文言「便」、伪量化「了一分」、对话考评旁白与说明书式长定语专项核查，破除大模型同源审美盲区。
 - **`skills/chapter-draft/SKILL.md` 与 `skills/chapter-polish/SKILL.md` 新增反“细纲心理直译”约束**：禁止把细纲中的“没察觉/不以为意”写成强行替角色辩白的心理总结，改用收束视角特写与转向下一动作的留白表达。
 

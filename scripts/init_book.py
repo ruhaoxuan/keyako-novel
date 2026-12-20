@@ -19,7 +19,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from _lib import yaml_quote  # noqa: E402
 
-SKIPPED_TEMPLATE_FILES = {"_template.md", "_beat-template.md"}
+SKIPPED_TEMPLATE_FILES = {"_template.md", "_beat-template.md", "_review-template.md"}
 
 
 def main() -> int:
