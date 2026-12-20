@@ -17,6 +17,9 @@
 - **全书进度总览与成品导出工具链**：新增零依赖脚本 `scripts/book_stats.py`（输出逐章状态/字数偏差矩阵、伏笔健康度与角色统计，支持 `--json`）与 `scripts/export_book.py`（支持按章节范围与 `--only-synced` 合并导出干净的 Markdown 或纯文本 TXT）。
 - **人物状态分章轨迹回溯与动态关系张力预检**：`tracking/character-state.md` 新增可选区块 `## 角色状态分章轨迹` 与 `## 动态关系演进`（完全向下兼容）；返工重写旧章时 `pack_context.py` 自动屏蔽未来实时快照并按历史水位回溯轨迹，写前 `--mode beat` 自动对敌对/决裂/冷战等紧张关系发出防跳变提醒。
 - **`scripts/pack_context.py --mode sync` 章后同步打包模式**：一键执行同步前预检（定稿净字数、未确认 `review.md`、前章同步状态、8 章滚动摘要窗口溢出提示）并装配定稿正文、细纲与全部台账基线。
+- **角色稳定身份与多别名映射（`aliases`）**：`templates/bible/characters/_template.md` 与 `scripts/_lib.py` 新增可选 `aliases: []` 字段（兼容 `schema_version: 1`）；联动升级 `pack_context.py`（未登场角色词条过滤、长篇 `reader-known` 折叠相关性召回、`character-state` 别名映射）、`lint_prose.py`（豁免 `cast` 与 `mentions` 的本名及全部别名防复读误报）与 `check_continuity.py`（拦截不同角色卡间的别名冲突）。
+- **上下文工作集预算与体量透明化**：`scripts/pack_context.py` 新增 `--stats`（在 `stderr` 输出各区块字符占比与估算 Token 分布，不污染 `stdout`）与 `--budget-chars`（配合 `.novel-kit.yaml` 的 `context.max_total_chars`，超预算时自动在 `stderr` 指出体积前三的膨胀区块）。
+- **全书跨章文风漂移与连续复读体检（`lint_prose.py --all`）**：`scripts/lint_prose.py` 新增 `--all`、`--window` 与 `--json` 参数，输出全书逐章命中与密度趋势表，自动检测破折号/省略号/修饰词密度近期显著漂移（`[DRIFT]`）以及跨近 N 章连续出现的微动作/高频短语复读（`[CROSS-WARN]`）。
 
 ### Changed
 - **显式确立「作者事实 vs. 派生投影」铁律**：在 `AGENTS.md`、`README.md`、`skills/state-sync/SKILL.md` 与 `skills/revision-rollback/SKILL.md` 中明文约定：AI 归纳的摘要/状态快照属于派生投影，绝不可静默覆盖作者手写或确认过的事实，冲突项必须进入提案由作者裁决。

@@ -36,6 +36,8 @@ lint:
 context:
   max_reader_known_entries: 40
   recent_reader_known_chapters: 8
+  # 工作集总字符数预警上限（超出时在 stderr 指出体积前三区块；0 为关闭预警）
+  max_total_chars: 18000
 
 # 伏笔台账追踪配置（供 check_continuity.py 与 pack_context.py --mode beat 读取）
 foreshadowing:

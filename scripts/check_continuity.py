@@ -82,7 +82,7 @@ def main() -> int:
                     f".novel-kit.yaml 启用了可选技法 '{sname}'，但未在 local-skills/ 或引擎 skills/ 中找到对应文件"
                 )
 
-    # 1. 加载角色卡并核对 _index.md 一致性
+    # 1. 加载角色卡并核对 _index.md 一致性及别名冲突
     chars = load_characters_meta(book_dir)
     index_path = book_dir / "bible" / "characters" / "_index.md"
     if index_path.exists():
@@ -90,6 +90,16 @@ def main() -> int:
         for cid in chars:
             if cid not in indexed_ids:
                 warnings.append(f"角色卡 '{cid}' 未登记在 bible/characters/_index.md 索引表中")
+
+    alias_owners: dict[str, list[str]] = {}
+    for cid, cinfo in chars.items():
+        for alias in normalize_str_list(cinfo.get("aliases")):
+            alias_owners.setdefault(alias, []).append(cid)
+    for alias, owners in alias_owners.items():
+        if len(owners) > 1:
+            warnings.append(
+                f"角色别名冲突：'{alias}' 同时绑定在多个角色卡中（{', '.join(owners)}），可能导致过滤与关联歧义"
+            )
 
     # 2. 加载伏笔台账
     foreshadows = parse_foreshadowing(book_dir / "tracking" / "foreshadowing.md")

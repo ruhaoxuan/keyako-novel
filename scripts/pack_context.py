@@ -16,6 +16,8 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from _lib import (  # noqa: E402
     chapter_num,
+    character_identity_tokens,
+    estimate_tokens,
     foreshadowing_last_touch_num,
     load_book_config,
     load_characters_meta,
@@ -66,13 +68,13 @@ def filter_character_state(
     cur_n: int,
     include_current: bool = False,
 ) -> str:
-    """按本章 cast 与章节水位精准过滤 character-state.md（支持历史分章轨迹自动回溯、动态关系过滤与非 POV 防读心）。"""
+    """按本章 cast（含 aliases）与章节水位精准过滤 character-state.md（支持历史分章轨迹自动回溯、动态关系过滤与非 POV 防读心）。"""
     token_to_cid: dict[str, str] = {}
     for cid in cast_ids:
         token_to_cid[cid] = cid
-        cname = str(chars_meta.get(cid, {}).get("name", "")).strip()
-        if cname:
-            token_to_cid[cname] = cid
+        cinfo = chars_meta.get(cid, {})
+        for tok in character_identity_tokens(cinfo, include_id=True):
+            token_to_cid[tok] = cid
 
     cast_set = set(cast_ids)
     pov_set = set(pov_ids)
@@ -274,14 +276,12 @@ def filter_reader_known(
                 continue
         valid_entries.append((en, etext))
 
-    # 2. 长篇扩展性裁剪：条目数超过阈值时，保留近期章节 + 与本章 cast/伏笔相关的历史条目
+    # 2. 长篇扩展性裁剪：条目数超过阈值时，保留近期章节 + 与本章 cast（含 aliases）/伏笔相关的历史条目
     folded_count = 0
     if max_entries > 0 and len(valid_entries) > max_entries:
         rel_tokens: set[str] = set(cast_ids) | set(f_ids)
         for cid in cast_ids:
-            cname = str(chars_meta.get(cid, {}).get("name", "")).strip()
-            if cname:
-                rel_tokens.add(cname)
+            rel_tokens |= character_identity_tokens(chars_meta.get(cid, {}), include_id=True)
 
         min_recent_ch = max(1, cur_n - recent_chapters)
         kept: list[tuple[int | None, str]] = []
@@ -675,7 +675,65 @@ def build_beat_preflight(
     return body, focus_ids
 
 
-def build_beat_context(book_dir: Path, args: argparse.Namespace) -> str:
+def emit_working_set_report(
+    sections: list[str],
+    budget_chars: int,
+    show_stats: bool,
+    mode: str,
+) -> None:
+    """将上下文工作集的各区块体量与预算预警输出至 stderr（不污染 stdout 正文上下文）。"""
+    full_text = "\n\n".join(sections) + "\n"
+    total_chars = len(full_text)
+    total_tokens = estimate_tokens(full_text)
+
+    breakdown: list[tuple[str, int]] = []
+    for sec in sections:
+        first_line = sec.splitlines()[0].strip() if sec.strip() else "头部说明"
+        if first_line.startswith("## "):
+            label = first_line[3:].strip()
+        elif first_line.startswith("# "):
+            label = "头部声明"
+        elif first_line.startswith(">"):
+            label = "隔离说明"
+        else:
+            label = first_line[:24]
+        breakdown.append((label, len(sec)))
+
+    over_budget = budget_chars > 0 and total_chars > budget_chars
+    if not show_stats and not over_budget:
+        return
+
+    sorted_heavy = sorted(breakdown, key=lambda x: x[1], reverse=True)
+    top3_str = "、".join(
+        f"{lbl}({cnt:,}字/{(cnt / total_chars * 100):.0f}%)"
+        for lbl, cnt in sorted_heavy[:3]
+        if total_chars > 0
+    )
+
+    if over_budget:
+        ratio = total_chars / float(budget_chars) * 100.0
+        print(
+            f"[WARN] 上下文工作集超出预算（mode={mode}）：共 {total_chars:,} 字（约 {total_tokens:,} tokens，"
+            f"占预算 {budget_chars:,} 字的 {ratio:.0f}%）。体积前三：{top3_str}",
+            file=sys.stderr,
+        )
+
+    if show_stats:
+        budget_desc = (
+            f" / 预算 {budget_chars:,} 字 ({total_chars / float(budget_chars) * 100:.0f}%)"
+            if budget_chars > 0
+            else "（预算预警已关闭）"
+        )
+        print(
+            f"[STATS] 上下文工作集分布（mode={mode}）：总计 {total_chars:,} 字 · 估算 ~{total_tokens:,} tokens{budget_desc}",
+            file=sys.stderr,
+        )
+        for lbl, cnt in breakdown:
+            pct = (cnt / total_chars * 100.0) if total_chars > 0 else 0.0
+            print(f"  - {lbl}: {cnt:,} 字 ({pct:.1f}%)", file=sys.stderr)
+
+
+def build_beat_context(book_dir: Path, args: argparse.Namespace) -> tuple[str, list[str]]:
     """组装 --mode beat 策划上下文（含 author-truth、大纲与写前 Preflight，严禁用于写稿/润色）。"""
     book_cfg, _, _ = load_book_config(book_dir)
     cur_n = chapter_num(args.chapter)
@@ -793,7 +851,7 @@ def build_beat_context(book_dir: Path, args: argparse.Namespace) -> str:
     if existing_beat_raw:
         sections.append(f"## [10] 本章已有细纲草案（{args.chapter}/beat.md）\n" + existing_beat_raw)
 
-    return "\n\n".join(sections) + "\n"
+    return "\n\n".join(sections) + "\n", sections
 
 
 def _count_recent_summary_items(summary_text: str) -> int:
@@ -809,13 +867,13 @@ def _count_recent_summary_items(summary_text: str) -> int:
     return count
 
 
-def build_sync_context(book_dir: Path, args: argparse.Namespace) -> tuple[str, int]:
+def build_sync_context(book_dir: Path, args: argparse.Namespace) -> tuple[str, list[str], int]:
     """组装 --mode sync 章后状态提取上下文（含定稿正文、细纲与全部台账基线，严禁用于写稿/润色）。"""
     ch_dir = book_dir / "manuscript" / "chapters" / args.chapter
     draft_path = ch_dir / "draft.md"
     if not draft_path.exists():
         print(f"错误：sync 模式需要本章定稿正文 -> {draft_path}", file=sys.stderr)
-        return "", 1
+        return "", [], 1
 
     cur_n = chapter_num(args.chapter)
     chars_meta = load_characters_meta(book_dir)
@@ -936,7 +994,7 @@ def build_sync_context(book_dir: Path, args: argparse.Namespace) -> tuple[str, i
     if static_refs:
         sections.append("## [8] 静态设定索引（用于 E 块词条锚定与新角色核对）\n" + "\n\n".join(static_refs))
 
-    return "\n\n".join(sections) + "\n", 0
+    return "\n\n".join(sections) + "\n", sections, 0
 
 
 def main() -> int:
@@ -957,12 +1015,32 @@ def main() -> int:
         action="store_true",
         help="包含当前章已同步的 reader-known 条目（polish 模式下默认自动开启）",
     )
+    parser.add_argument(
+        "--stats",
+        action="store_true",
+        help="在 stderr 输出上下文工作集各区块字符占比与估算 Token 分布（不污染 stdout）",
+    )
+    parser.add_argument(
+        "--budget-chars",
+        type=int,
+        default=-1,
+        help="覆盖 .novel-kit.yaml 的 context.max_total_chars 工作集字符数预警上限（0 为关闭预警）",
+    )
     parser.add_argument("--out", default="", help="可选：将上下文输出到指定文件")
     args = parser.parse_args()
 
     book_dir = Path(args.book_dir).resolve()
+    book_cfg, _, _ = load_book_config(book_dir)
+    ctx_cfg = book_cfg.get("context", {}) if isinstance(book_cfg.get("context"), dict) else {}
+    budget_chars = (
+        args.budget_chars
+        if args.budget_chars >= 0
+        else int(ctx_cfg.get("max_total_chars", 18000) or 0)
+    )
+
     if args.mode == "beat":
-        output = build_beat_context(book_dir, args)
+        output, beat_sections = build_beat_context(book_dir, args)
+        emit_working_set_report(beat_sections, budget_chars=budget_chars, show_stats=args.stats, mode="beat")
         if args.out:
             Path(args.out).write_text(output, encoding="utf-8")
             print(f"已输出策划上下文至：{args.out}")
@@ -970,9 +1048,10 @@ def main() -> int:
             print(output)
         return 0
     if args.mode == "sync":
-        output, code = build_sync_context(book_dir, args)
+        output, sync_sections, code = build_sync_context(book_dir, args)
         if code != 0:
             return code
+        emit_working_set_report(sync_sections, budget_chars=budget_chars, show_stats=args.stats, mode="sync")
         if args.out:
             Path(args.out).write_text(output, encoding="utf-8")
             print(f"已输出同步上下文至：{args.out}")
@@ -985,7 +1064,6 @@ def main() -> int:
         print(f"错误：找不到本章细纲 -> {beat_path}", file=sys.stderr)
         return 1
 
-    book_cfg, _, _ = load_book_config(book_dir)
     beat_raw = beat_path.read_text(encoding="utf-8")
     meta, beat_body = parse_frontmatter(beat_raw)
     status = str(meta.get("status", "")).strip()
@@ -1001,15 +1079,16 @@ def main() -> int:
     pov_ids = normalize_str_list(meta.get("pov"))
     chars_meta = load_characters_meta(book_dir)
 
-    # 尚未登场的角色（first_appearance > 当前章且未出现在本章 cast 中）
+    # 尚未登场的角色（first_appearance > 当前章且未出现在本章 cast 中；包含其全部 aliases，同时豁免当前已出场角色名）
+    present_tokens: set[str] = set()
+    for cid in cast_ids:
+        present_tokens |= character_identity_tokens(chars_meta.get(cid, {}), include_id=True)
     future_exact_tokens: set[str] = set()
     for cid, cinfo in chars_meta.items():
         fa = chapter_num(cinfo.get("first_appearance", ""))
         if fa > cur_n > 0 and cid not in cast_ids:
-            future_exact_tokens.add(cid)
-            cname = str(cinfo.get("name", "")).strip()
-            if cname:
-                future_exact_tokens.add(cname)
+            future_exact_tokens |= character_identity_tokens(cinfo, include_id=True)
+    future_exact_tokens -= present_tokens
 
     mode_label = "审稿润色上下文包" if args.mode == "polish" else "写稿上下文包"
     scene_banner = f" · 当前聚焦：场景 {args.scene}" if (args.mode == "draft" and args.scene > 0) else ""
@@ -1157,6 +1236,7 @@ def main() -> int:
                 )
 
     output = "\n\n".join(sections) + "\n"
+    emit_working_set_report(sections, budget_chars=budget_chars, show_stats=args.stats, mode=args.mode)
     if args.out:
         Path(args.out).write_text(output, encoding="utf-8")
         print(f"已输出{mode_label}至：{args.out}")

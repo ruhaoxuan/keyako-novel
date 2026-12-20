@@ -38,6 +38,7 @@ DEFAULT_BOOK_CONFIG: dict[str, Any] = {
     "context": {
         "max_reader_known_entries": 40,
         "recent_reader_known_chapters": 8,
+        "max_total_chars": 18000,
     },
 }
 
@@ -288,6 +289,29 @@ def strip_markdown_for_count(text: str) -> str:
     return re.sub(r"\s+", "", "\n".join(cleaned_lines))
 
 
+def estimate_tokens(text: str) -> int:
+    """粗略估算中英混排 Markdown 文本的 Token 数（用于工作集预算观测，非精确分词器）。"""
+    cjk = len(re.findall(r"[\u4e00-\u9fff]", text))
+    other = len(re.sub(r"[\u4e00-\u9fff\s]", "", text))
+    return int(round(cjk * 0.75 + other * 0.3))
+
+
+def character_identity_tokens(cinfo: dict[str, Any], include_id: bool = True) -> set[str]:
+    """返回单个角色的稳定身份标识集合（id、name 与全部 aliases）。"""
+    tokens: set[str] = set()
+    if include_id:
+        cid = str(cinfo.get("id") or "").strip()
+        if cid:
+            tokens.add(cid)
+    cname = str(cinfo.get("name") or "").strip()
+    if cname:
+        tokens.add(cname)
+    for alias in normalize_str_list(cinfo.get("aliases")):
+        if alias:
+            tokens.add(alias)
+    return tokens
+
+
 def foreshadowing_last_touch_num(info: dict[str, Any]) -> int:
     """获取伏笔最近触碰章节号（优先 last_touched_ch，缺省回退 planted_ch）。"""
     last_n = chapter_num(info.get("last_touched_ch", ""))
@@ -409,7 +433,7 @@ def strip_hidden_sections(md_text: str) -> str:
 
 
 def load_characters_meta(book_dir: Path) -> dict[str, dict[str, Any]]:
-    """读取全部角色卡的基础元数据（id / name / status / first_appearance / death_chapter / path）。"""
+    """读取全部角色卡的基础元数据（id / name / aliases / status / first_appearance / death_chapter / path）。"""
     chars: dict[str, dict[str, Any]] = {}
     char_dir = book_dir / "bible" / "characters"
     if not char_dir.exists():
@@ -423,6 +447,7 @@ def load_characters_meta(book_dir: Path) -> dict[str, dict[str, Any]]:
         chars[cid] = {
             "id": cid,
             "name": str(meta.get("name") or "").strip(),
+            "aliases": normalize_str_list(meta.get("aliases")),
             "role": str(meta.get("role") or "").strip(),
             "status": str(meta.get("status") or "").strip(),
             "first_appearance": str(meta.get("first_appearance") or "").strip(),

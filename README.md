@@ -155,14 +155,14 @@ python3 scripts/init_book.py my-first-book --title "你的书名" --genre "都�
 # 1. 初始化一本新书（加 --git 自动开启内层独立 Git 仓库，默认不复制冗余模板文件）
 python3 scripts/init_book.py <book-slug> --title "<书名>" --genre "<题材>" --git
 
-# 2. 按模式组装上下文（draft 默认防剧透写稿；polish 防剧透双轨审稿；beat 策划与 Preflight 预检；sync 章后同步打包）
-python3 scripts/pack_context.py <book-dir> <chXXX> [--mode draft|polish|beat|sync] [--scene N] [--resume]
+# 2. 按模式组装上下文（支持 --stats 观测工作集各区块字符/Token 占比与 --budget-chars 预算预警）
+python3 scripts/pack_context.py <book-dir> <chXXX> [--mode draft|polish|beat|sync] [--scene N] [--resume] [--stats]
 
-# 3. 运行全书确定性连续性门禁（检查配置版本、死人复活、缺卡/索引、多视角、跨章断层、漏埋/逾期/长期沉寂伏笔与 review.md 状态）
+# 3. 运行全书确定性连续性门禁（检查配置版本、死人复活、别名冲突、缺卡/索引、多视角、跨章断层、漏埋/逾期/长期沉寂伏笔与 review.md 状态）
 python3 scripts/check_continuity.py <book-dir> [--strict]
 
-# 4. 扫描指定章节的高频 AI 腔、自定义阈值密度、标点密度、段首同构及角色微动作/短语复读
-python3 scripts/lint_prose.py <book-dir> <chXXX>
+# 4. 扫描单章或全书（--all）的高频 AI 腔、修饰词/标点密度、跨章文风漂移及连续多章复读（支持 --json）
+python3 scripts/lint_prose.py <book-dir> <chXXX | --all [--window 5]> [--json]
 
 # 5. 查看全书进度、字数偏差、审稿与伏笔健康度总览仪表盘（支持 --json 机读输出）
 python3 scripts/book_stats.py <book-dir> [--json]
@@ -206,6 +206,7 @@ lint:
 context:
   max_reader_known_entries: 40    # 超过此条目数时自动折叠早期低相关条目
   recent_reader_known_chapters: 8 # 始终完整保留最近 N 章的 reader-known 条目
+  max_total_chars: 18000          # 上下文工作集字符预警上限（超限时在 stderr 列出体积前三区块；0 为关闭）
 
 foreshadowing:
   dormant_chapters: 15            # 活跃伏笔超过该章数未触碰（按 last_touched_ch/planted_ch）触发沉寂提醒；0 为关闭

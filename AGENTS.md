@@ -37,9 +37,9 @@
 
 ## 4. 配套确定性工具
 
-- 打包上下文与写前/同步预检：`python3 scripts/pack_context.py <book-dir> <chXXX> [--mode draft|polish|beat|sync] [--scene N] [--resume]`
+- 打包上下文与写前/同步预检：`python3 scripts/pack_context.py <book-dir> <chXXX> [--mode draft|polish|beat|sync] [--scene N] [--resume] [--stats] [--budget-chars N]`
 - 连续性检查门禁：`python3 scripts/check_continuity.py <book-dir> [--strict]`
-- AI 腔与复读扫描：`python3 scripts/lint_prose.py <book-dir> <chXXX>`
+- AI 腔、复读与跨章文风漂移扫描：`python3 scripts/lint_prose.py <book-dir> <chXXX | --all [--window 5]> [--json]`
 - 全书进度与伏笔健康度总览：`python3 scripts/book_stats.py <book-dir> [--json]`
 - 整书成品合并导出：`python3 scripts/export_book.py <book-dir> [--format md|txt] [--from chXXX] [--to chYYY] [--only-synced] [--out <path>]`
 - 初始化新书目录：`python3 scripts/init_book.py <book-slug> --title "<书名>" [--git]`

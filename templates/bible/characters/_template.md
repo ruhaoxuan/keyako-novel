@@ -1,6 +1,7 @@
 ---
 id: char-id
 name: 角色姓名
+aliases: []               # 可选：小名、表字、绰号、职衔或化名（用于防剧透词条过滤、历史相关性召回与复读豁免）
 role: supporting          # protagonist / antagonist / supporting
 status: alive             # alive / missing / dead
 first_appearance: ch001

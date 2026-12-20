@@ -479,6 +479,105 @@ word_target: 2000
             self.assertIn("第九章定稿正文内容", sout)
             self.assertIn("作者事实 vs. 派生投影", sout)
 
+    def test_character_aliases_across_pack_lint_and_continuity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp) / "alias-book"
+            run_script("init_book.py", "alias-book", "--dest", str(book_dir))
+            # 设置较小的 max_reader_known_entries 以测试别名相关性召回
+            cfg_path = book_dir / ".novel-kit.yaml"
+            cfg_path.write_text(
+                cfg_path.read_text(encoding="utf-8")
+                .replace("max_reader_known_entries: 40", "max_reader_known_entries: 4")
+                .replace("recent_reader_known_chapters: 8", "recent_reader_known_chapters: 1"),
+                encoding="utf-8",
+            )
+            (book_dir / "bible" / "characters" / "lin-mo.md").write_text(
+                "---\nid: lin-mo\nname: 林默\naliases: [小林]\nstatus: alive\nfirst_appearance: ch001\n---\n## 1. 声线\n简短。\n",
+                encoding="utf-8",
+            )
+            (book_dir / "bible" / "characters" / "chen-yu.md").write_text(
+                "---\nid: chen-yu\nname: 陈屿\naliases: [修表匠, 老陈]\nstatus: alive\nfirst_appearance: ch001\n---\n## 1. 声线\n平淡。\n",
+                encoding="utf-8",
+            )
+            (book_dir / "bible" / "characters" / "future-boss.md").write_text(
+                "---\nid: future-boss\nname: 周启明\naliases: [港务局长]\nstatus: alive\nfirst_appearance: ch010\n---\n",
+                encoding="utf-8",
+            )
+            (book_dir / "bible" / "glossary.md").write_text(
+                "| 词条 | 类别 | 说明 |\n| :--- | :--- | :--- |\n"
+                "| 修表匠 | 人物 | 隔壁铺子老板 |\n"
+                "| 港务局长 | 人物 | 尚未登场的幕后人物 |\n",
+                encoding="utf-8",
+            )
+            (book_dir / "tracking" / "reader-known.md").write_text(
+                "# 读者已知\n"
+                "- **ch001**：老陈在雨夜借出黑伞。\n"
+                "- **ch002**：路人甲买了份报纸。\n"
+                "- **ch003**：巷口便利店打折。\n"
+                "- **ch004**：码头工人换班。\n"
+                "- **ch005**：昨天开始起雾。\n",
+                encoding="utf-8",
+            )
+            (book_dir / "tracking" / "character-state.md").write_text(
+                "## 当前时间点\n- **最新已同步章节**：ch005\n\n## 角色实时状态\n"
+                "- **老陈**\n  - **位置**：修表铺\n  - **内心隐秘状态**：其实认出了钥匙\n",
+                encoding="utf-8",
+            )
+            ch6 = book_dir / "manuscript" / "chapters" / "ch006"
+            ch6.mkdir(parents=True)
+            (ch6 / "beat.md").write_text(
+                "---\nchapter: ch006\nstatus: beat_approved\npov: lin-mo\ncast: [lin-mo, chen-yu]\nmentions: []\n---\n# 场景节拍\n1. 对话。\n",
+                encoding="utf-8",
+            )
+
+            pack = run_script("pack_context.py", str(book_dir), "ch006")
+            self.assertEqual(pack.returncode, 0, pack.stderr)
+            # 1) 未登场角色别名“港务局长”被 glossary 过滤，已登场别名“修表匠”保留
+            self.assertNotIn("港务局长", pack.stdout)
+            self.assertIn("修表匠", pack.stdout)
+            # 2) 超限折叠时，仅提及别名“老陈”的 ch001 条目仍因相关性被保留
+            self.assertIn("老陈在雨夜借出黑伞", pack.stdout)
+            # 3) character-state 中用别名“老陈”作标题也能识别为非 POV 角色并剥离内心隐秘状态
+            self.assertIn("不可读心", pack.stdout)
+            self.assertNotIn("其实认出了钥匙", pack.stdout)
+
+            # 4) lint_prose 应豁免别名“修表匠”，不把高频出现的“修表匠说”误报为短语复读
+            filler = "潮湿海风吹过老街青石板路，远处汽笛低鸣，铺面玻璃沾满细碎水珠。" * 30
+            (ch6 / "draft.md").write_text(
+                ("修表匠说今天还会下雨，老陈顺手把桌上的发条收好。" * 6) + "\n\n" + filler,
+                encoding="utf-8",
+            )
+            lint = run_script("lint_prose.py", str(book_dir), "ch006")
+            self.assertEqual(lint.returncode, 0, lint.stderr)
+            self.assertNotIn("修表匠", lint.stdout)
+
+            # 5) 两个角色卡绑定同一别名应触发 check_continuity 警告
+            (book_dir / "bible" / "characters" / "future-boss.md").write_text(
+                "---\nid: future-boss\nname: 周启明\naliases: [老陈]\nstatus: alive\nfirst_appearance: ch010\n---\n",
+                encoding="utf-8",
+            )
+            chk = run_script("check_continuity.py", str(book_dir), "--strict")
+            self.assertNotEqual(chk.returncode, 0)
+            self.assertIn("角色别名冲突：'老陈'", chk.stdout)
+
+    def test_pack_context_working_set_stats_and_budget_warning(self) -> None:
+        res = run_script(
+            "pack_context.py", "examples/demo-book", "ch002", "--mode", "draft", "--stats", "--budget-chars", "500"
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        # stderr 应包含工作集统计与超预算预警，stdout 保持纯净不被污染
+        self.assertIn("[WARN] 上下文工作集超出预算", res.stderr)
+        self.assertIn("体积前三", res.stderr)
+        self.assertIn("[STATS] 上下文工作集分布", res.stderr)
+        self.assertIn("估算 ~", res.stderr)
+        self.assertNotIn("[STATS]", res.stdout)
+        self.assertNotIn("[WARN] 上下文工作集超出预算", res.stdout)
+
+        # 关闭预算预警（--budget-chars 0）后不应触发超预算 WARN
+        res_off = run_script("pack_context.py", "examples/demo-book", "ch002", "--budget-chars", "0")
+        self.assertEqual(res_off.returncode, 0, res_off.stderr)
+        self.assertNotIn("[WARN] 上下文工作集超出预算", res_off.stderr)
+
 
 class TestContinuityAndLint(unittest.TestCase):
     def test_demo_book_full_regression(self) -> None:
@@ -734,6 +833,59 @@ class TestContinuityAndLint(unittest.TestCase):
             self.assertIn("第 1 章", ex_synced.stdout)
             self.assertNotIn("第 2 章", ex_synced.stdout)
             self.assertNotIn("## ", ex_synced.stdout)
+
+    def test_lint_prose_all_mode_drift_and_cross_chapter_repetition(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp) / "drift-book"
+            run_script("init_book.py", "drift-book", "--dest", str(book_dir))
+            (book_dir / "bible" / "characters" / "hero.md").write_text(
+                "---\nid: hero\nname: 沈炼\nstatus: alive\n---\n"
+                "## 2. 行动与情绪外化\n- **微动作习惯**：思索时摩挲刀柄。\n",
+                encoding="utf-8",
+            )
+            # 为每章生成互不重复的填充段落（保证净字数 > 500 且不干扰跨章短语复读排名）
+            chapter_fillers = [
+                "".join(f"第甲卷第{k}段记录城南茶馆清晨卖浆煮豆花与老掌柜拨算盘的琐碎见闻。" for k in range(1, 22)),
+                "".join(f"第乙卷第{k}段描写码头搬运工扛麻袋卸盐包并听轮船拉响汽笛的忙碌景象。" for k in range(1, 22)),
+                "".join(f"第丙卷第{k}段记述书铺伙计整理泛黄线装旧籍并修补虫蛀封皮的安静午后。" for k in range(1, 22)),
+                "".join(f"第丁卷第{k}段描绘西市铁匠铺炉火通红挥锤锻打农具并冒出白烟的傍晚街角。" for k in range(1, 22)),
+                "".join(f"第戊卷第{k}段写到北城钟楼守夜人点亮风灯巡视城墙垛口与石阶的深夜片刻。" for k in range(1, 22)),
+            ]
+            for i in range(1, 6):
+                ch_dir = book_dir / "manuscript" / "chapters" / f"ch{i:03d}"
+                ch_dir.mkdir(parents=True)
+                (ch_dir / "beat.md").write_text(
+                    f"---\nchapter: ch{i:03d}\nstatus: drafted\npov: hero\ncast: [hero]\n---\n",
+                    encoding="utf-8",
+                )
+                extra = ""
+                # ch002..ch005 每章仅 2 次“摩挲刀柄”（单章不超 3 次，但跨 4 章累计 8 次应触发跨章微动作预警）
+                if i >= 2:
+                    extra += "他站定摩挲刀柄，片刻后又摩挲刀柄。\n\n"
+                # ch003..ch005 每章 2 次“冷雨打湿”（累计 6 次应触发跨章高频短语复读）
+                if i >= 3:
+                    extra += "巷口冷雨打湿青砖，檐角冷雨打湿长衫。\n\n"
+                # ch004..ch005 破折号突然飙升（每千字 > 5 次，相对前 3 章 0 次应触发漂移预警）
+                if i >= 4:
+                    extra += "门开了——风灌进来——灯光晃动——人影闪过——脚步顿住。\n\n"
+                (ch_dir / "draft.md").write_text(extra + chapter_fillers[i - 1], encoding="utf-8")
+
+            res = run_script("lint_prose.py", str(book_dir), "--all", "--window", "5")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("全书去味与文风漂移体检", res.stdout)
+            self.assertIn("[DRIFT]", res.stdout)
+            self.assertIn("破折号「——」", res.stdout)
+            self.assertIn("[CROSS-WARN]", res.stdout)
+            self.assertIn("跨章微动作连续复读（沈炼）：「摩挲刀柄」", res.stdout)
+            self.assertIn("跨章高频短语复读：「冷雨打湿」", res.stdout)
+
+            # JSON 模式校验
+            res_json = run_script("lint_prose.py", str(book_dir), "--all", "--json")
+            self.assertEqual(res_json.returncode, 0, res_json.stderr)
+            payload = json.loads(res_json.stdout)
+            self.assertEqual(payload["chapters_scanned"], 5)
+            self.assertTrue(any("破折号" in w for w in payload["drift_warnings"]))
+            self.assertTrue(any("摩挲刀柄" in w for w in payload["cross_chapter_warnings"]))
 
 
 if __name__ == "__main__":
