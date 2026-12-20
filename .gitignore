@@ -2,6 +2,9 @@
 workspace/*
 !workspace/.gitkeep
 
+# 忽略本地调研与相关工作整理笔记（不提交到引擎仓库）
+research/
+
 # Python 缓存与虚拟环境
 __pycache__/
 *.py[cod]
